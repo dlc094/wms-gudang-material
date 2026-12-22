@@ -13,7 +13,7 @@
 
   const STORAGE_TOKEN = 'wms_mat_token_v2';
   const STORAGE_BOOT = 'wms_mat_boot_swr_v2';
-  const STORAGE_DEMO = 'wms_mat_demo_db_v2';
+  const STORAGE_DEMO = 'wms_mat_demo_db_v3';
 
   const _inflight = {};
   let _writeEpoch = 0;
@@ -193,15 +193,15 @@
       { ID_Stok: 'LOT-261222-AL04A', Kode_Lokator: 'LOC-ALLOWANCE', Tipe_Lokator: 'Allowance', No_PO_Internal: 'PO-INT-2026-091', No_Packinglist: 'PL-IMP-2026-091', Brand: 'VELOCITA', Deskripsi: 'Sandwich Air Mesh Breathable', Ukuran: '150 CM', Warna: 'Cloud White', Satuan: 'YARD', Qty_Saldo: 35, Harga_Satuan: 29000, Mata_Uang: 'IDR', Sumber_Masuk: 'Mutasi_Ke_Allowance', Updated_At: new Date().toISOString() }
     ];
     const plHeaders = [
-      { No_Packinglist: 'PL-IMP-2026-119', Sumber: 'Import', Supplier_ID: 'SUP-001', Supplier_Nama: 'PT Global Textile Import', No_PO_Internal: 'PO-INT-2026-088', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 2, Total_Qty: 600, Total_Nilai: 23700000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() },
-      { No_Packinglist: 'PL-LOK-2026-120', Sumber: 'Lokal', Supplier_ID: 'SUP-002', Supplier_Nama: 'CV Jaya Abadi Material', No_PO_Internal: 'PO-INT-2026-095', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 1, Total_Qty: 300, Total_Nilai: 9450000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() },
-      { No_Packinglist: 'PL-IMP-2026-088', Sumber: 'Import', Supplier_ID: 'SUP-001', Supplier_Nama: 'PT Global Textile Import', No_PO_Internal: 'PO-INT-2026-088', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 1, Total_Qty: 470, Total_Nilai: 19975000, Status_Bongkar: 'Selesai', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() }
+      { No_Packinglist: 'PL-IMP-2026-119', No_Kontainer: 'MSCU-482910-7', Sumber: 'Import', Supplier_ID: 'SUP-001', Supplier_Nama: 'PT Global Textile Import', No_PO_Internal: 'PO-INT-2026-088', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 2, Total_Qty: 600, Total_Nilai: 23700000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() },
+      { No_Packinglist: 'PL-LOK-2026-120', No_Kontainer: 'B-9124-KXT', Sumber: 'Lokal', Supplier_ID: 'SUP-002', Supplier_Nama: 'CV Jaya Abadi Material', No_PO_Internal: 'PO-INT-2026-095', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 1, Total_Qty: 300, Total_Nilai: 9450000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() },
+      { No_Packinglist: 'PL-IMP-2026-088', No_Kontainer: 'COSU-771204-3', Sumber: 'Import', Supplier_ID: 'SUP-001', Supplier_Nama: 'PT Global Textile Import', No_PO_Internal: 'PO-INT-2026-088', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 1, Total_Qty: 470, Total_Nilai: 19975000, Status_Bongkar: 'Selesai', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() }
     ];
     const plDetails = [
-      { PL_Detail_ID: 'PL-IMP-2026-119-D001', No_Packinglist: 'PL-IMP-2026-119', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Satuan: 'YARD', Qty_Packinglist: 400, Harga_Satuan: 42500, Subtotal_Harga: 17000000, Qty_Aktual_Bongkar: 0, Selisih: -400, Status_Item: 'Menunggu Bongkar' },
-      { PL_Detail_ID: 'PL-IMP-2026-119-D002', No_Packinglist: 'PL-IMP-2026-119', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Benang Nylon Bonded 210D/3', Kode_Barang: 'MAT-THR-0550', Ukuran: '3000M', Warna: 'Safety Orange', Satuan: 'CONE', Qty_Packinglist: 200, Harga_Satuan: 33500, Subtotal_Harga: 6700000, Qty_Aktual_Bongkar: 0, Selisih: -200, Status_Item: 'Menunggu Bongkar' },
-      { PL_Detail_ID: 'PL-LOK-2026-120-D001', No_Packinglist: 'PL-LOK-2026-120', No_PO_Internal: 'PO-INT-2026-095', Brand: 'KINETIX', Deskripsi: 'Rubber Compound Grade-A', Kode_Barang: 'MAT-RUB-0311', Ukuran: '25 KG', Warna: 'Natural Gum', Satuan: 'KG', Qty_Packinglist: 300, Harga_Satuan: 31500, Subtotal_Harga: 9450000, Qty_Aktual_Bongkar: 0, Selisih: -300, Status_Item: 'Menunggu Bongkar' },
-      { PL_Detail_ID: 'PL-IMP-2026-088-D001', No_Packinglist: 'PL-IMP-2026-088', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Satuan: 'YARD', Qty_Packinglist: 470, Harga_Satuan: 42500, Subtotal_Harga: 19975000, Qty_Aktual_Bongkar: 468, Selisih: -2, Status_Item: 'Selesai' }
+      { PL_Detail_ID: 'PL-IMP-2026-119-D001', No_Packinglist: 'PL-IMP-2026-119', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Nama_Mandarin: '哑光合成革 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Kemasan: 'Roll', Satuan: 'YARD', Qty_Packinglist: 400, Harga_Satuan: 42500, Subtotal_Harga: 17000000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -400, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-IMP-2026-119-D002', No_Packinglist: 'PL-IMP-2026-119', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Benang Nylon Bonded 210D/3', Nama_Mandarin: '尼龙邦迪线 210D/3', Kode_Barang: 'MAT-THR-0550', Ukuran: '3000M', Warna: 'Safety Orange', Kemasan: 'Karton', Satuan: 'CONE', Qty_Packinglist: 200, Harga_Satuan: 33500, Subtotal_Harga: 6700000, Remark: 'Allowance', Qty_Aktual_Bongkar: 0, Selisih: -200, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-LOK-2026-120-D001', No_Packinglist: 'PL-LOK-2026-120', No_PO_Internal: 'PO-INT-2026-095', Brand: 'KINETIX', Deskripsi: 'Rubber Compound Grade-A', Nama_Mandarin: 'A级橡胶混炼胶', Kode_Barang: 'MAT-RUB-0311', Ukuran: '25 KG', Warna: 'Natural Gum', Kemasan: 'Karung', Satuan: 'KG', Qty_Packinglist: 300, Harga_Satuan: 31500, Subtotal_Harga: 9450000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -300, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-IMP-2026-088-D001', No_Packinglist: 'PL-IMP-2026-088', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Nama_Mandarin: '哑光合成革 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Kemasan: 'Roll', Satuan: 'YARD', Qty_Packinglist: 470, Harga_Satuan: 42500, Subtotal_Harga: 19975000, Remark: 'Bulk', Qty_Aktual_Bongkar: 468, Selisih: -2, Status_Item: 'Selesai' }
     ];
     const txMasuk = [
       { No_Terima: 'RCV-20261221-9A12', Tanggal_Bongkar: new Date(Date.now() - 86400000).toISOString(), No_Packinglist: 'PL-IMP-2026-088', PL_Detail_ID: 'PL-IMP-2026-088-D001', ID_Stok: 'LOT-261222-A01F2', Kode_Lokator_Tujuan: 'R-A01-01', Qty_Aktual: 468, Harga_Satuan: 42500, Petugas_Validasi: 'Admin Gudang', Catatan: 'Kurang 2 yard dari PL' }
@@ -428,6 +428,96 @@
       return { success: true, data: { header: hdr, details: dets }, message: 'Packinglist tersimpan!' };
     }
 
+    if (action === 'packinglist.update') {
+      if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit Packinglist.' };
+      const h = data.header || {};
+      const hdr = db.packinglist.headers.find(function (x) { return x.No_Packinglist === h.No_Packinglist; });
+      if (!hdr) return { success: false, message: 'Packinglist tidak ditemukan.' };
+      let totalQty = 0, totalNilai = 0;
+      const items = data.items || [];
+      const keptIds = {};
+      items.forEach(function (it, idx) {
+        const q = Number(it.Qty_Packinglist || 0), p = Number(it.Harga_Satuan || 0);
+        totalQty += q; totalNilai += q * p;
+        const remarkVal = String(it.Remark || 'Bulk').toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk';
+        const ex = it.PL_Detail_ID ? db.packinglist.details.find(function (d) { return d.PL_Detail_ID === it.PL_Detail_ID; }) : null;
+        if (ex) {
+          keptIds[ex.PL_Detail_ID] = true;
+          Object.assign(ex, it, { Subtotal_Harga: q * p, Remark: remarkVal, Selisih: Number(ex.Qty_Aktual_Bongkar || 0) - q });
+        } else {
+          const nid = h.No_Packinglist + '-D' + String(Date.now()).slice(-4) + idx;
+          keptIds[nid] = true;
+          db.packinglist.details.push(Object.assign({}, it, {
+            PL_Detail_ID: nid, No_Packinglist: h.No_Packinglist, No_PO_Internal: it.No_PO_Internal || h.No_PO_Internal,
+            Subtotal_Harga: q * p, Remark: remarkVal, Qty_Aktual_Bongkar: 0, Selisih: -q, Status_Item: 'Menunggu Bongkar'
+          }));
+        }
+      });
+      db.packinglist.details = db.packinglist.details.filter(function (d) { return d.No_Packinglist !== h.No_Packinglist || keptIds[d.PL_Detail_ID]; });
+      Object.assign(hdr, h, { Total_Item: items.length, Total_Qty: totalQty, Total_Nilai: totalNilai });
+      saveDemoDb(db);
+      return { success: true, data: hdr, message: 'Packinglist ' + h.No_Packinglist + ' berhasil diperbarui (Owner).' };
+    }
+
+    if (action === 'outbound.update') {
+      if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit transaksi keluar.' };
+      const row = db.transaksi.keluar.find(function (x) { return x.No_Slip_Keluar === data.No_Slip_Keluar && x.ID_Stok === data.ID_Stok; });
+      if (!row) return { success: false, message: 'Transaksi keluar tidak ditemukan.' };
+      const delta = Number(data.Qty_Keluar) - Number(row.Qty_Keluar || 0);
+      const lot = db.stok.find(function (s) { return s.ID_Stok === data.ID_Stok; });
+      if (lot && Number(lot.Qty_Saldo) - delta < 0) return { success: false, message: 'Saldo stok tidak cukup untuk perubahan qty keluar.' };
+      if (lot) lot.Qty_Saldo = Number(lot.Qty_Saldo) - delta;
+      Object.assign(row, {
+        Tujuan_Produksi: data.Tujuan_Produksi || row.Tujuan_Produksi,
+        Nama_Peminta: data.Nama_Peminta || row.Nama_Peminta,
+        Nama_Penyiap: data.Nama_Penyiap || row.Nama_Penyiap,
+        Qty_Keluar: Number(data.Qty_Keluar),
+        Catatan: data.Catatan !== undefined ? data.Catatan : row.Catatan
+      });
+      saveDemoDb(db);
+      return { success: true, data: row, message: 'Transaksi keluar ' + row.No_Slip_Keluar + ' diperbarui.' };
+    }
+
+    if (action === 'retur.update') {
+      if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit retur produksi.' };
+      const row = db.transaksi.retur.find(function (x) { return x.No_Retur === data.No_Retur; });
+      if (!row) return { success: false, message: 'Data retur tidak ditemukan.' };
+      const delta = Number(data.Qty_Retur) - Number(row.Qty_Retur || 0);
+      const lot = db.stok.find(function (s) { return s.ID_Stok === row.ID_Stok; });
+      if (lot && Number(lot.Qty_Saldo) + delta < 0) return { success: false, message: 'Saldo stok tidak mencukupi untuk pengurangan qty retur.' };
+      if (lot) lot.Qty_Saldo = Number(lot.Qty_Saldo) + delta;
+      Object.assign(row, {
+        Asal_Produksi: data.Asal_Produksi || row.Asal_Produksi,
+        Nama_Pengembali: data.Nama_Pengembali || row.Nama_Pengembali,
+        Nama_Penerima: data.Nama_Penerima || row.Nama_Penerima,
+        Qty_Retur: Number(data.Qty_Retur),
+        Kondisi_Barang: data.Kondisi_Barang || row.Kondisi_Barang,
+        Alasan_Retur: data.Alasan_Retur !== undefined ? data.Alasan_Retur : row.Alasan_Retur
+      });
+      saveDemoDb(db);
+      return { success: true, data: row, message: 'Data retur ' + row.No_Retur + ' diperbarui.' };
+    }
+
+    if (action === 'mutasi.update') {
+      if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit mutasi lokator.' };
+      const row = db.transaksi.mutasi.find(function (x) { return x.No_Mutasi === data.No_Mutasi; });
+      if (!row) return { success: false, message: 'Data mutasi tidak ditemukan.' };
+      const delta = Number(data.Qty_Mutasi) - Number(row.Qty_Mutasi || 0);
+      const lotAsal = db.stok.find(function (s) { return s.ID_Stok === row.ID_Stok_Asal; });
+      const lotTujuan = db.stok.find(function (s) { return s.ID_Stok === row.ID_Stok_Tujuan; });
+      if (lotAsal && Number(lotAsal.Qty_Saldo) - delta < 0) return { success: false, message: 'Saldo lokator asal tidak cukup.' };
+      if (lotTujuan && Number(lotTujuan.Qty_Saldo) + delta < 0) return { success: false, message: 'Saldo lokator tujuan tidak cukup.' };
+      if (lotAsal) lotAsal.Qty_Saldo = Number(lotAsal.Qty_Saldo) - delta;
+      if (lotTujuan) lotTujuan.Qty_Saldo = Number(lotTujuan.Qty_Saldo) + delta;
+      Object.assign(row, {
+        Jenis_Mutasi: data.Jenis_Mutasi || row.Jenis_Mutasi,
+        Qty_Mutasi: Number(data.Qty_Mutasi),
+        Alasan: data.Alasan !== undefined ? data.Alasan : row.Alasan
+      });
+      saveDemoDb(db);
+      return { success: true, data: row, message: 'Mutasi lokator ' + row.No_Mutasi + ' diperbarui.' };
+    }
+
     if (action === 'packinglist.validate') {
       const noPl = data.No_Packinglist;
       const hdr = db.packinglist.headers.find(function (x) { return x.No_Packinglist === noPl; });
@@ -455,7 +545,8 @@
           lot = {
             ID_Stok: rndId('LOT'), Kode_Lokator: ln.Kode_Lokator_Tujuan, Tipe_Lokator: lokObj.Tipe_Lokator,
             No_PO_Internal: d.No_PO_Internal, No_Packinglist: noPl, Brand: d.Brand, Deskripsi: d.Deskripsi,
-            Kode_Barang: d.Kode_Barang, Ukuran: d.Ukuran, Warna: d.Warna, Satuan: d.Satuan || 'PCS',
+            Nama_Mandarin: d.Nama_Mandarin || '', Kode_Barang: d.Kode_Barang, Ukuran: d.Ukuran, Warna: d.Warna,
+            Kemasan: d.Kemasan || '', Remark: d.Remark || 'Bulk', Satuan: d.Satuan || 'PCS',
             Qty_Saldo: qAdd, Harga_Satuan: Number(d.Harga_Satuan || 0), Mata_Uang: hdr.Mata_Uang || 'IDR',
             Sumber_Masuk: 'Packinglist', Updated_At: new Date().toISOString()
           };

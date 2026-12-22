@@ -239,16 +239,18 @@
         company: company, address: address,
         meta: [
           ['No. Packinglist', hdr.No_Packinglist || '-'],
+          ['No. Kontainer', hdr.No_Kontainer || '-'],
           ['Sumber / Supplier', (hdr.Sumber || '-') + ' — ' + (hdr.Supplier_Nama || hdr.Supplier_ID || '-')],
           ['No. PO Internal', hdr.No_PO_Internal || '-'],
           ['Tanggal / Status', (hdr.Tgl_Packinglist || '-') + ' / ' + (hdr.Status_Bongkar || '-')]
         ],
-        columns: ['No', 'Kode Barang', 'Brand / Deskripsi / Uk / Warna', 'Lokator', 'Qty PL', 'Qty Aktual', 'Selisih', 'Harga Satuan', 'Subtotal'],
+        columns: ['No', 'Kode Barang', 'Brand / Deskripsi / Mandarin / Uk / Warna', 'Kemasan / Remark', 'Lokator', 'Qty PL', 'Qty Aktual', 'Selisih', 'Harga Satuan', 'Subtotal'],
         rows: dets.map(function (d, i) {
           return [
             i + 1,
             d.Kode_Barang,
-            d.Brand + ' — ' + d.Deskripsi + ' (' + d.Ukuran + ' / ' + d.Warna + ')',
+            d.Brand + ' — ' + d.Deskripsi + (d.Nama_Mandarin ? ' [' + d.Nama_Mandarin + ']' : '') + ' (' + d.Ukuran + ' / ' + d.Warna + ')',
+            (d.Kemasan || '-') + ' / ' + (d.Remark || 'Bulk'),
             masukMap[d.PL_Detail_ID] || '-',
             num(d.Qty_Packinglist) + ' ' + (d.Satuan || ''),
             num(d.Qty_Aktual_Bongkar),

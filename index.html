@@ -180,15 +180,24 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          <!-- Pemilih Bahasa di Dashboard (ID / EN / 中文) -->
+          <div class="flex items-center bg-inverse-surface lg:bg-slate-100 rounded-lg p-0.5 border border-slate-600 lg:border-border-structural" title="Ubah Bahasa / Switch Language / 切换语言">
+            <span class="material-symbols-outlined text-[15px] px-1 text-slate-300 lg:text-slate-500 hidden sm:inline">translate</span>
+            <select id="langSwitcher" onchange="WMSI18n.setLang(this.value)" class="h-8 bg-transparent border-0 text-[11px] font-bold text-white lg:text-on-surface pr-6 pl-1.5 py-0 focus:ring-0 cursor-pointer">
+              <option value="id" class="text-on-surface bg-white">ID</option>
+              <option value="en" class="text-on-surface bg-white">EN</option>
+              <option value="zh" class="text-on-surface bg-white">中文</option>
+            </select>
+          </div>
           <!-- Indikator Mode Demo / Sync -->
           <span id="demoTopBadge" class="hidden px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">DEMO LOKAL</span>
           <button id="btnSyncNow" onclick="WMSApp.refreshData(true)" title="Sinkronisasi data sekarang" class="h-9 px-2.5 rounded-lg border border-slate-600 lg:border-border-structural text-white lg:text-on-surface hover:bg-inverse-surface lg:hover:bg-slate-100 flex items-center gap-1.5 text-xs font-semibold">
             <span id="syncIcon" class="material-symbols-outlined text-[18px]">sync</span>
-            <span class="hidden sm:inline">Refresh</span>
+            <span id="lblBtnRefresh" class="hidden sm:inline">Refresh</span>
           </button>
           <button onclick="WMSApp.go('scan')" class="hidden lg:flex h-9 px-3.5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white items-center gap-1.5 text-xs font-bold">
             <span class="material-symbols-outlined text-[18px]">qr_code_scanner</span>
-            <span>Scan Cepat</span>
+            <span id="lblBtnQuickScan">Scan Cepat</span>
           </button>
           <span id="mobileRolePill" class="lg:hidden px-2.5 py-1 rounded-full bg-secondary-container text-white text-[10px] font-bold uppercase">ADMIN</span>
         </div>
@@ -259,6 +268,7 @@
 
   <!-- ===================== MODUL JAVASCRIPT FRONTEND ===================== -->
   <script src="js/config.js"></script>
+  <script src="js/i18n.js"></script>
   <script src="js/api.js"></script>
   <script src="js/struk-engine.js"></script>
   <script src="js/struk-printer.js"></script>

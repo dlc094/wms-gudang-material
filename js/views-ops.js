@@ -2,11 +2,13 @@
  * ============================================================================
  * VIEWS-OPS.JS — Modul Tampilan Operasional Gudang (0ms Instant Switch)
  * ============================================================================
- * 1. Dashboard (KPI + 3 Grafik Chart.js + Antrean Bongkar)
- * 2. Packinglist Kedatangan (Lokal/Import + Harga) & Validasi Bongkar Put-Away
- * 3. Barang Keluar ke 11 Line Produksi (Outbound + Peminta & Penyiap)
- * 4. Retur Barang dari Produksi
- * 5. Pindah Lokator & Penanganan Barang Rijek (Scrap / Reject / Allowance)
+ * 1. Dashboard (KPI + 3 Grafik Chart.js + Antrean Bongkar + Ubah Bahasa ID/EN/ZH)
+ * 2. Packinglist Kedatangan (Lokal/Import + No. Kontainer + Nama Mandarin +
+ *    Kemasan + Remark Bulk/Allowance + Harga + Unduh Template & Upload Excel/CSV)
+ *    & Validasi Bongkar Put-Away + Owner Edit
+ * 3. Barang Keluar ke 11 Line Produksi (Outbound + Peminta & Penyiap + Owner Edit)
+ * 4. Retur Barang dari Produksi (+ Owner Edit)
+ * 5. Pindah Lokator & Penanganan Barang Rijek (Scrap/Reject/Allowance + Owner Edit)
  */
 (function (global) {
   'use strict';
@@ -18,6 +20,7 @@
   let _mutasiJenis = 'Pindah_Lokator';
   let _plFilter = { q: '', sumber: '', status: '' };
   let _plFormItems = [];
+  let _plEditingNo = null; // null = mode tambah baru, string = mode edit Owner
 
   function esc(s) {
     return String(s === undefined || s === null ? '' : s)
@@ -25,6 +28,8 @@
   }
   function num(n) { return Number(n || 0).toLocaleString('id-ID'); }
   function rp(n) { return 'Rp ' + Number(n || 0).toLocaleString('id-ID'); }
+  function tr(k, fb) { return global.WMSI18n ? global.WMSI18n.t(k, fb) : (fb || k); }
+  function isOwnerUser() { return !!(global.WMSApp.state.user && global.WMSApp.state.user.role === 'Owner'); }
 
   function destroyCharts() {
     _charts.forEach(function (c) { try { c.destroy(); } catch (e) {} });
@@ -32,7 +37,7 @@
   }
 
   // ==========================================================================
-  // 1. DASHBOARD OPERASIONAL (DESKTOP & MOBILE-FIRST)
+  // 1. DASHBOARD OPERASIONAL (DESKTOP & MOBILE-FIRST + PEMILIH BAHASA)
   // ==========================================================================
   function renderDashboard() {
     destroyCharts();
@@ -41,26 +46,43 @@
     const kpi = d.kpi || {};
     const canPrice = st.user && (st.user.role === 'Owner' || st.user.role === 'Manager');
     const pendingList = (st.packinglist.headers || []).filter(function (h) { return h.Status_Bongkar !== 'Selesai'; });
+    const curLang = global.WMSI18n ? global.WMSI18n.getLang() : 'id';
 
     const html = `
       <div class="wms-view-enter space-y-5">
-        <!-- Mobile Quick Action 2x2 (Khusus HP untuk akses 1 ibu jari) -->
+        <!-- Bar Ubah Bahasa Cepat di Dashboard -->
+        <div class="wms-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-white">
+          <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+            <span class="material-symbols-outlined text-[18px] text-secondary-container">translate</span>
+            <span class="font-bold text-on-surface">${tr('lang_label', 'Bahasa')}:</span>
+            <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-border-table">
+              <button onclick="WMSI18n.setLang('id')" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition-all ${curLang === 'id' ? 'bg-primary-container text-white' : 'text-on-surface-variant hover:text-on-surface'}">Indonesia</button>
+              <button onclick="WMSI18n.setLang('en')" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition-all ${curLang === 'en' ? 'bg-primary-container text-white' : 'text-on-surface-variant hover:text-on-surface'}">English</button>
+              <button onclick="WMSI18n.setLang('zh')" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition-all ${curLang === 'zh' ? 'bg-primary-container text-white' : 'text-on-surface-variant hover:text-on-surface'}">中文 (Mandarin)</button>
+            </div>
+          </div>
+          <div class="text-[11px] font-mono-data text-on-surface-variant">
+            ${esc((st.user && st.user.nama) || '')} • <strong class="text-secondary-container uppercase">${esc((st.user && st.user.role) || '')}</strong>
+          </div>
+        </div>
+
+        <!-- Mobile Quick Action 2x2 -->
         <section class="grid grid-cols-2 gap-2.5 lg:hidden">
           <button onclick="WMSApp.go('packinglist')" class="wms-card p-3 flex items-center gap-2.5 text-left active:scale-95">
             <span class="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0"><span class="material-symbols-outlined">inventory</span></span>
-            <div><div class="text-xs font-bold">Bongkar PL</div><div class="text-[10px] text-amber-700 font-semibold">${num(kpi.pendingPl)} Menunggu</div></div>
+            <div><div class="text-xs font-bold">${tr('btn_validate_unload')}</div><div class="text-[10px] text-amber-700 font-semibold">${num(kpi.pendingPl)} PL</div></div>
           </button>
           <button onclick="WMSApp.go('outbound')" class="wms-card p-3 flex items-center gap-2.5 text-left active:scale-95">
             <span class="w-10 h-10 rounded-lg bg-orange-100 text-secondary-container flex items-center justify-center shrink-0"><span class="material-symbols-outlined">local_shipping</span></span>
-            <div><div class="text-xs font-bold">Keluar Prod</div><div class="text-[10px] text-slate-500">11 Line Aktif</div></div>
+            <div><div class="text-xs font-bold">${tr('nav_outbound')}</div><div class="text-[10px] text-slate-500">${tr('kpi_11_lines')}</div></div>
           </button>
           <button onclick="WMSApp.go('mutasi')" class="wms-card p-3 flex items-center gap-2.5 text-left active:scale-95">
             <span class="w-10 h-10 rounded-lg bg-red-100 text-semantic-crimson flex items-center justify-center shrink-0"><span class="material-symbols-outlined">swap_horiz</span></span>
-            <div><div class="text-xs font-bold">Pindah / Rijek</div><div class="text-[10px] text-slate-500">Scrap/Rej/Allw</div></div>
+            <div><div class="text-xs font-bold">${tr('nav_mutasi')}</div><div class="text-[10px] text-slate-500">Scrap/Rej/Allw</div></div>
           </button>
           <button onclick="WMSApp.go('sto')" class="wms-card p-3 flex items-center gap-2.5 text-left active:scale-95">
             <span class="w-10 h-10 rounded-lg bg-sky-100 text-semantic-steel-blue flex items-center justify-center shrink-0"><span class="material-symbols-outlined">fact_check</span></span>
-            <div><div class="text-xs font-bold">Input STO</div><div class="text-[10px] text-slate-500">Stock Opname</div></div>
+            <div><div class="text-xs font-bold">${tr('nav_sto')}</div><div class="text-[10px] text-slate-500">Stock Opname</div></div>
           </button>
         </section>
 
@@ -68,16 +90,16 @@
         <section class="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
           <div class="wms-card wms-card-interactive p-4 border-t-[3px] border-t-primary-container">
             <div class="flex items-center justify-between text-[11px] font-bold uppercase text-on-surface-variant">
-              <span>Total Stok Aktif</span>
+              <span>${tr('kpi_total_stok')}</span>
               <span class="material-symbols-outlined text-[18px] text-primary-container">inventory_2</span>
             </div>
             <div class="font-mono-data text-xl lg:text-2xl font-bold text-on-surface mt-2">${num(kpi.totalStokQty)}</div>
-            <div class="text-[11px] text-semantic-emerald font-semibold mt-1">${num(kpi.totalLotAktif)} Lot Aktif</div>
+            <div class="text-[11px] text-semantic-emerald font-semibold mt-1">${num(kpi.totalLotAktif)} ${tr('kpi_lot_aktif')}</div>
           </div>
 
           <div class="wms-card wms-card-interactive p-4 border-t-[3px] border-t-semantic-amber cursor-pointer" onclick="WMSApp.go('packinglist')">
             <div class="flex items-center justify-between text-[11px] font-bold uppercase text-on-surface-variant">
-              <span>Menunggu Bongkar</span>
+              <span>${tr('kpi_pending_pl')}</span>
               <span class="material-symbols-outlined text-[18px] text-semantic-amber">hourglass_top</span>
             </div>
             <div class="font-mono-data text-xl lg:text-2xl font-bold text-on-surface mt-2">${num(kpi.pendingPl)} PL</div>
@@ -86,16 +108,16 @@
 
           <div class="wms-card wms-card-interactive p-4 border-t-[3px] border-t-semantic-steel-blue">
             <div class="flex items-center justify-between text-[11px] font-bold uppercase text-on-surface-variant">
-              <span>Keluar Bulan Ini</span>
+              <span>${tr('kpi_out_month')}</span>
               <span class="material-symbols-outlined text-[18px] text-semantic-steel-blue">local_shipping</span>
             </div>
             <div class="font-mono-data text-xl lg:text-2xl font-bold text-on-surface mt-2">${num(kpi.keluarBulanIni)}</div>
-            <div class="text-[11px] text-sky-700 font-semibold mt-1">Ke 11 Unit Produksi</div>
+            <div class="text-[11px] text-sky-700 font-semibold mt-1">${tr('kpi_11_lines')}</div>
           </div>
 
           <div class="wms-card wms-card-interactive p-4 border-t-[3px] border-t-semantic-crimson cursor-pointer" onclick="WMSApp.go('mutasi')">
             <div class="flex items-center justify-between text-[11px] font-bold uppercase text-on-surface-variant">
-              <span>Stok Non-Reguler</span>
+              <span>${tr('kpi_non_reg')}</span>
               <span class="material-symbols-outlined text-[18px] text-semantic-crimson">warning</span>
             </div>
             <div class="font-mono-data text-xl lg:text-2xl font-bold text-on-surface mt-2">${num(kpi.nonRegulerQty)}</div>
@@ -104,11 +126,11 @@
 
           <div class="col-span-2 lg:col-span-1 wms-card wms-card-interactive p-4 border-t-[3px] border-t-semantic-emerald">
             <div class="flex items-center justify-between text-[11px] font-bold uppercase text-on-surface-variant">
-              <span>Nilai Persediaan</span>
+              <span>${tr('kpi_valuation')}</span>
               <span class="material-symbols-outlined text-[18px] text-semantic-emerald">payments</span>
             </div>
-            <div class="font-mono-data text-lg lg:text-xl font-bold text-emerald-700 mt-2 truncate">${canPrice ? rp(kpi.totalNilaiStok) : 'Terkunci (Mgr/Own)'}</div>
-            <div class="text-[11px] text-on-surface-variant mt-1">Valuasi Harga Packinglist</div>
+            <div class="font-mono-data text-lg lg:text-xl font-bold text-emerald-700 mt-2 truncate">${canPrice ? rp(kpi.totalNilaiStok) : tr('kpi_val_locked')}</div>
+            <div class="text-[11px] text-on-surface-variant mt-1">${tr('kpi_val_sub')}</div>
           </div>
         </section>
 
@@ -116,7 +138,7 @@
         <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div class="lg:col-span-7 wms-card p-4">
             <div class="flex items-center justify-between mb-3">
-              <h2 class="text-xs font-bold uppercase tracking-wider text-on-surface">Tren Barang Masuk vs Keluar (14 Hari)</h2>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-on-surface">${tr('chart_trend')}</h2>
               <span class="text-[11px] font-mono-data text-on-surface-variant">Realtime</span>
             </div>
             <div class="h-56"><canvas id="chartTrend"></canvas></div>
@@ -124,7 +146,7 @@
 
           <div class="lg:col-span-5 wms-card p-4">
             <div class="flex items-center justify-between mb-3">
-              <h2 class="text-xs font-bold uppercase tracking-wider text-on-surface">Komposisi Stok per Tipe Lokator</h2>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-on-surface">${tr('chart_locator')}</h2>
               <span class="text-[11px] text-on-surface-variant">Reguler vs Rijek</span>
             </div>
             <div class="h-56"><canvas id="chartLokator"></canvas></div>
@@ -132,7 +154,7 @@
 
           <div class="lg:col-span-12 wms-card p-4">
             <div class="flex items-center justify-between mb-3">
-              <h2 class="text-xs font-bold uppercase tracking-wider text-on-surface">Pengeluaran Material per 11 Unit Produksi</h2>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-on-surface">${tr('chart_lines')}</h2>
               <span class="text-[11px] text-on-surface-variant">Sewing • Perakitan • Mixing • Sewing Solo</span>
             </div>
             <div class="h-64"><canvas id="chartProduksi"></canvas></div>
@@ -142,14 +164,15 @@
         <!-- Antrean Packinglist Menunggu Bongkar -->
         <section class="wms-card overflow-hidden">
           <div class="px-4 py-3.5 border-b border-border-table flex items-center justify-between">
-            <h2 class="text-xs font-bold uppercase tracking-wider text-on-surface">Packinglist Menunggu Validasi Bongkar (${pendingList.length})</h2>
-            <button onclick="WMSApp.go('packinglist')" class="text-xs font-bold text-secondary-container hover:underline">Lihat Semua →</button>
+            <h2 class="text-xs font-bold uppercase tracking-wider text-on-surface">${tr('tbl_pending_pl')} (${pendingList.length})</h2>
+            <button onclick="WMSApp.go('packinglist')" class="text-xs font-bold text-secondary-container hover:underline">${tr('btn_view_all')}</button>
           </div>
           <div class="overflow-x-auto">
             <table class="wms-table w-full text-left text-xs">
               <thead>
                 <tr>
                   <th class="px-4 py-2.5">No. Packinglist</th>
+                  <th class="px-4 py-2.5">${tr('lbl_container')}</th>
                   <th class="px-4 py-2.5">Sumber</th>
                   <th class="px-4 py-2.5">Supplier</th>
                   <th class="px-4 py-2.5">PO Internal</th>
@@ -162,16 +185,17 @@
                 ${pendingList.length ? pendingList.slice(0, 6).map(function (h) {
                   return `<tr>
                     <td class="px-4 py-3 font-mono-data font-bold text-on-surface">${esc(h.No_Packinglist)}</td>
+                    <td class="px-4 py-3 font-mono-data text-slate-600">${esc(h.No_Kontainer || '-')}</td>
                     <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Sumber === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(h.Sumber)}</span></td>
                     <td class="px-4 py-3">${esc(h.Supplier_Nama || h.Supplier_ID)}</td>
                     <td class="px-4 py-3 font-mono-data">${esc(h.No_PO_Internal)}</td>
                     <td class="px-4 py-3 font-mono-data text-right font-semibold">${rp(h.Total_Nilai)}</td>
                     <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">${esc(h.Status_Bongkar)}</span></td>
                     <td class="px-4 py-3 text-right">
-                      <button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-[11px]">Validasi Bongkar</button>
+                      <button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-[11px]">${tr('btn_validate_unload')}</button>
                     </td>
                   </tr>`;
-                }).join('') : '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Semua Packinglist telah selesai dibongkar &amp; divalidasi.</td></tr>'}
+                }).join('') : '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Semua Packinglist telah selesai dibongkar &amp; divalidasi.</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -193,8 +217,8 @@
         data: {
           labels: trend.map(function (t) { return t.tanggal.slice(5); }),
           datasets: [
-            { label: 'Barang Masuk', data: trend.map(function (t) { return t.masuk; }), backgroundColor: '#059669', borderRadius: 4 },
-            { label: 'Barang Keluar', data: trend.map(function (t) { return t.keluar; }), backgroundColor: '#fd651e', borderRadius: 4 }
+            { label: 'Masuk / In', data: trend.map(function (t) { return t.masuk; }), backgroundColor: '#059669', borderRadius: 4 },
+            { label: 'Keluar / Out', data: trend.map(function (t) { return t.keluar; }), backgroundColor: '#fd651e', borderRadius: 4 }
           ]
         },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
@@ -224,7 +248,7 @@
         type: 'bar',
         data: {
           labels: byLine.map(function (x) { return x.line; }),
-          datasets: [{ label: 'Qty Material Keluar', data: byLine.map(function (x) { return x.qty; }), backgroundColor: '#0284c7', borderRadius: 4 }]
+          datasets: [{ label: 'Qty Keluar', data: byLine.map(function (x) { return x.qty; }), backgroundColor: '#0284c7', borderRadius: 4 }]
         },
         options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
       }));
@@ -232,15 +256,17 @@
   }
 
   // ==========================================================================
-  // 2. PACKINGLIST (PRE-ARRIVAL + HARGA) & VALIDASI BONGKAR PUT-AWAY
+  // 2. PACKINGLIST (NO KONTAINER, NAMA MANDARIN, KEMASAN, REMARK, UPLOAD EXCEL)
+  //    + OWNER EDIT + VALIDASI BONGKAR PUT-AWAY
   // ==========================================================================
   function renderPackinglist() {
     const st = global.WMSApp.state;
+    const owner = isOwnerUser();
     const list = (st.packinglist.headers || []).filter(function (h) {
       if (_plFilter.sumber && h.Sumber !== _plFilter.sumber) return false;
       if (_plFilter.status && h.Status_Bongkar !== _plFilter.status) return false;
       if (_plFilter.q) {
-        const hay = (h.No_Packinglist + ' ' + h.No_PO_Internal + ' ' + h.Supplier_Nama).toLowerCase();
+        const hay = (h.No_Packinglist + ' ' + (h.No_Kontainer || '') + ' ' + h.No_PO_Internal + ' ' + h.Supplier_Nama).toLowerCase();
         if (hay.indexOf(_plFilter.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -250,18 +276,18 @@
       <div class="wms-view-enter space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-base font-bold text-on-surface">Packinglist Kedatangan (Lokal &amp; Import)</h2>
-            <p class="text-xs text-on-surface-variant">Input pre-arrival Packinglist lengkap dengan Harga Satuan, lalu validasi aktual saat bongkar &amp; penempatan lokator.</p>
+            <h2 class="text-base font-bold text-on-surface">${tr('nav_packinglist')}</h2>
+            <p class="text-xs text-on-surface-variant">${tr('sub_packinglist')}</p>
           </div>
           <button onclick="WMSViewsOps.openAddPackinglistModal()" class="h-11 px-4 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center gap-1.5">
             <span class="material-symbols-outlined text-[18px]">add_box</span>
-            <span>Input Packinglist Baru</span>
+            <span>${tr('btn_add_pl')}</span>
           </button>
         </div>
 
         <!-- Filter Bar -->
         <div class="wms-card p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-          <input type="text" value="${esc(_plFilter.q)}" oninput="WMSViewsOps.setPlFilter('q',this.value)" placeholder="Cari No. Packinglist / PO / Supplier..." class="sm:col-span-2 h-10 rounded-lg border-border-structural text-xs" />
+          <input type="text" value="${esc(_plFilter.q)}" oninput="WMSViewsOps.setPlFilter('q',this.value)" placeholder="Cari No. Packinglist / Kontainer / PO / Supplier..." class="sm:col-span-2 h-10 rounded-lg border-border-structural text-xs" />
           <select onchange="WMSViewsOps.setPlFilter('sumber',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
             <option value="">Semua Sumber (Lokal &amp; Import)</option>
             <option value="Lokal" ${_plFilter.sumber === 'Lokal' ? 'selected' : ''}>Lokal</option>
@@ -281,7 +307,10 @@
             return `
               <div class="wms-card p-4 space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="font-mono-data font-bold text-sm text-on-surface">${esc(h.No_Packinglist)}</span>
+                  <div>
+                    <span class="font-mono-data font-bold text-sm text-on-surface">${esc(h.No_Packinglist)}</span>
+                    ${h.No_Kontainer ? `<div class="font-mono-data text-[11px] text-slate-500">Kontainer: ${esc(h.No_Kontainer)}</div>` : ''}
+                  </div>
                   <div class="flex gap-1">
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Sumber === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(h.Sumber)}</span>
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Status_Bongkar === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${esc(h.Status_Bongkar)}</span>
@@ -291,9 +320,10 @@
                   <div>PO: <strong class="font-mono-data text-on-surface">${esc(h.No_PO_Internal)}</strong> • ${esc(h.Supplier_Nama || h.Supplier_ID)}</div>
                   <div class="mt-0.5">Item: <strong>${num(h.Total_Item)}</strong> • Qty: <strong class="font-mono-data">${num(h.Total_Qty)}</strong> • Nilai: <strong class="font-mono-data text-emerald-700">${rp(h.Total_Nilai)}</strong></div>
                 </div>
-                <div class="grid grid-cols-2 gap-2 pt-1">
-                  <button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="h-10 rounded-lg bg-secondary-container text-white font-bold text-xs">Validasi Bongkar</button>
-                  <button onclick="WMSApp.openReport('packinglist','${esc(h.No_Packinglist)}')" class="h-10 rounded-lg border border-primary-container text-primary-container font-bold text-xs">Report PDF</button>
+                <div class="flex gap-2 pt-1">
+                  <button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="flex-1 h-10 rounded-lg bg-secondary-container text-white font-bold text-xs">${tr('btn_validate_unload')}</button>
+                  ${owner ? `<button onclick="WMSViewsOps.openAddPackinglistModal('${esc(h.No_Packinglist)}')" class="h-10 px-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold text-xs">Edit</button>` : ''}
+                  <button onclick="WMSApp.openReport('packinglist','${esc(h.No_Packinglist)}')" class="h-10 px-3 rounded-lg border border-primary-container text-primary-container font-bold text-xs">PDF</button>
                 </div>
               </div>`;
           }).join('') || '<div class="wms-card p-8 text-center text-xs text-slate-400">Belum ada data Packinglist.</div>'}
@@ -305,7 +335,7 @@
             <thead>
               <tr>
                 <th class="px-4 py-3">No. Packinglist</th>
-                <th class="px-4 py-3">Tanggal</th>
+                <th class="px-4 py-3">${tr('lbl_container')}</th>
                 <th class="px-4 py-3">Sumber</th>
                 <th class="px-4 py-3">Supplier</th>
                 <th class="px-4 py-3">PO Internal</th>
@@ -318,8 +348,8 @@
             <tbody>
               ${list.map(function (h) {
                 return `<tr>
-                  <td class="px-4 py-3 font-mono-data font-bold text-on-surface">${esc(h.No_Packinglist)}</td>
-                  <td class="px-4 py-3 font-mono-data">${esc(String(h.Tgl_Packinglist || '').slice(0, 10))}</td>
+                  <td class="px-4 py-3"><div class="font-mono-data font-bold text-on-surface">${esc(h.No_Packinglist)}</div><div class="text-[10px] font-mono-data text-slate-500">${esc(String(h.Tgl_Packinglist || '').slice(0, 10))}</div></td>
+                  <td class="px-4 py-3 font-mono-data font-semibold text-slate-700">${esc(h.No_Kontainer || '-')}</td>
                   <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Sumber === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(h.Sumber)}</span></td>
                   <td class="px-4 py-3">${esc(h.Supplier_Nama || h.Supplier_ID)}</td>
                   <td class="px-4 py-3 font-mono-data">${esc(h.No_PO_Internal)}</td>
@@ -327,7 +357,8 @@
                   <td class="px-4 py-3 font-mono-data text-right font-bold text-emerald-700">${rp(h.Total_Nilai)}</td>
                   <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${h.Status_Bongkar === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${esc(h.Status_Bongkar)}</span></td>
                   <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                    <button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-[11px]">Validasi Bongkar</button>
+                    ${owner ? `<button onclick="WMSViewsOps.openAddPackinglistModal('${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button>` : ''}
+                    <button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-[11px]">${tr('btn_validate_unload')}</button>
                     <button onclick="WMSApp.openReport('packinglist','${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 font-bold text-[11px]">PDF</button>
                   </td>
                 </tr>`;
@@ -340,141 +371,309 @@
     document.getElementById('mainContent').innerHTML = html;
   }
 
-  function setPlFilter(k, v) {
-    _plFilter[k] = v;
-    renderPackinglist();
-  }
+  function setPlFilter(k, v) { _plFilter[k] = v; renderPackinglist(); }
 
-  function openAddPackinglistModal() {
+  function openAddPackinglistModal(editNoPl) {
     const st = global.WMSApp.state;
-    _plFormItems = [{
-      Kode_Barang: (st.masters.material[0] && st.masters.material[0].Kode_Barang) || '',
-      Brand: (st.masters.material[0] && st.masters.material[0].Brand) || '',
-      Deskripsi: (st.masters.material[0] && st.masters.material[0].Deskripsi) || '',
-      Ukuran: (st.masters.material[0] && st.masters.material[0].Ukuran) || '',
-      Warna: (st.masters.material[0] && st.masters.material[0].Warna) || '',
-      Satuan: (st.masters.material[0] && st.masters.material[0].Satuan) || 'YARD',
-      Qty_Packinglist: 100,
-      Harga_Satuan: 25000
-    }];
+    _plEditingNo = editNoPl || null;
+    let editHdr = null;
+
+    if (_plEditingNo) {
+      editHdr = (st.packinglist.headers || []).find(function (h) { return h.No_Packinglist === _plEditingNo; });
+      const dets = (st.packinglist.details || []).filter(function (d) { return d.No_Packinglist === _plEditingNo; });
+      _plFormItems = dets.map(function (d) {
+        return {
+          PL_Detail_ID: d.PL_Detail_ID,
+          Kode_Barang: d.Kode_Barang || '',
+          Brand: d.Brand || '',
+          Deskripsi: d.Deskripsi || '',
+          Nama_Mandarin: d.Nama_Mandarin || '',
+          Ukuran: d.Ukuran || '-',
+          Warna: d.Warna || '-',
+          Kemasan: d.Kemasan || 'Roll',
+          Satuan: d.Satuan || 'YARD',
+          Qty_Packinglist: Number(d.Qty_Packinglist || 0),
+          Harga_Satuan: Number(d.Harga_Satuan || 0),
+          Remark: d.Remark === 'Allowance' ? 'Allowance' : 'Bulk'
+        };
+      });
+    } else {
+      const m0 = st.masters.material[0] || {};
+      _plFormItems = [{
+        Kode_Barang: m0.Kode_Barang || '',
+        Brand: m0.Brand || '',
+        Deskripsi: m0.Deskripsi || '',
+        Nama_Mandarin: '',
+        Ukuran: m0.Ukuran || '-',
+        Warna: m0.Warna || '-',
+        Kemasan: 'Roll',
+        Satuan: m0.Satuan || 'YARD',
+        Qty_Packinglist: 100,
+        Harga_Satuan: 25000,
+        Remark: 'Bulk'
+      }];
+    }
 
     const html = `
       <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between">
         <div>
-          <h3 class="font-bold text-sm">Input Packinglist Baru (Lokal / Import + Harga)</h3>
-          <p class="text-[11px] text-slate-300">Data masuk sebagai "Menunggu Bongkar" hingga divalidasi oleh gudang.</p>
+          <h3 class="font-bold text-sm">${_plEditingNo ? 'Edit Packinglist (Owner) — ' + esc(_plEditingNo) : 'Input Packinglist Baru (Lokal / Import + Harga)'}</h3>
+          <p class="text-[11px] text-slate-300">Dilengkapi No. Kontainer, Nama Mandarin, Kemasan, Remark (Bulk/Allowance), serta Upload Excel/CSV massal.</p>
         </div>
         <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form id="plCreateForm" onsubmit="WMSViewsOps.submitPackinglist(event)" class="p-5 space-y-4 overflow-y-auto">
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <!-- Header Packinglist -->
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <div>
             <label class="block text-xs font-bold mb-1">No. Packinglist *</label>
-            <input id="plNo" required type="text" placeholder="PL-IMP-2026-..." class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs" />
+            <input id="plNo" required type="text" ${_plEditingNo ? 'readonly' : ''} value="${esc(editHdr ? editHdr.No_Packinglist : '')}" placeholder="PL-IMP-2026-..." class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs ${_plEditingNo ? 'bg-slate-100 font-bold text-slate-600' : ''}" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold mb-1">${tr('lbl_container')} *</label>
+            <input id="plKontainer" type="text" value="${esc(editHdr ? (editHdr.No_Kontainer || '') : '')}" placeholder="MSCU-482910-7 / No. Pol Truk" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs" />
           </div>
           <div>
             <label class="block text-xs font-bold mb-1">Sumber *</label>
             <select id="plSumber" class="w-full h-10 rounded-lg border-border-structural text-xs font-semibold">
-              <option value="Lokal">Lokal</option>
-              <option value="Import">Import</option>
+              <option value="Lokal" ${editHdr && editHdr.Sumber === 'Lokal' ? 'selected' : ''}>Lokal</option>
+              <option value="Import" ${!editHdr || editHdr.Sumber === 'Import' ? 'selected' : ''}>Import</option>
             </select>
           </div>
           <div>
             <label class="block text-xs font-bold mb-1">Tanggal Packinglist</label>
-            <input id="plTgl" type="date" value="${new Date().toISOString().slice(0, 10)}" class="w-full h-10 rounded-lg border-border-structural text-xs font-mono-data" />
+            <input id="plTgl" type="date" value="${esc(editHdr ? String(editHdr.Tgl_Packinglist || '').slice(0, 10) : new Date().toISOString().slice(0, 10))}" class="w-full h-10 rounded-lg border-border-structural text-xs font-mono-data" />
           </div>
-          <div>
+          <div class="sm:col-span-2">
             <label class="block text-xs font-bold mb-1">Supplier *</label>
             <select id="plSupplier" class="w-full h-10 rounded-lg border-border-structural text-xs">
               ${(st.masters.supplier || []).map(function (s) {
-                return `<option value="${esc(s.Supplier_ID)}" data-nama="${esc(s.Nama_Supplier)}">${esc(s.Nama_Supplier)} (${esc(s.Kategori)})</option>`;
+                const sel = editHdr && editHdr.Supplier_ID === s.Supplier_ID ? 'selected' : '';
+                return `<option value="${esc(s.Supplier_ID)}" data-nama="${esc(s.Nama_Supplier)}" ${sel}>${esc(s.Nama_Supplier)} (${esc(s.Kategori)})</option>`;
               }).join('')}
             </select>
           </div>
           <div>
             <label class="block text-xs font-bold mb-1">PO Internal *</label>
-            <input id="plPo" list="poDatalist" required type="text" placeholder="PO-INT-..." class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs" />
+            <input id="plPo" list="poDatalist" required type="text" value="${esc(editHdr ? editHdr.No_PO_Internal : '')}" placeholder="PO-INT-..." class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs" />
             <datalist id="poDatalist">${(st.masters.po || []).map(function (p) { return `<option value="${esc(p.No_PO_Internal)}">${esc(p.Brand)}</option>`; }).join('')}</datalist>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-bold mb-1">Mata Uang</label>
               <select id="plCurr" class="w-full h-10 rounded-lg border-border-structural text-xs font-mono-data">
-                <option value="IDR">IDR</option><option value="USD">USD</option><option value="RMB">RMB</option>
+                <option value="IDR" ${!editHdr || editHdr.Mata_Uang === 'IDR' ? 'selected' : ''}>IDR</option>
+                <option value="USD" ${editHdr && editHdr.Mata_Uang === 'USD' ? 'selected' : ''}>USD</option>
+                <option value="RMB" ${editHdr && editHdr.Mata_Uang === 'RMB' ? 'selected' : ''}>RMB</option>
               </select>
             </div>
             <div>
               <label class="block text-xs font-bold mb-1">Kurs IDR</label>
-              <input id="plKurs" type="number" value="1" min="1" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs" />
+              <input id="plKurs" type="number" value="${editHdr ? (editHdr.Kurs_IDR || 1) : 1}" min="1" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs" />
             </div>
           </div>
         </div>
 
+        <!-- Toolbar Unduh Template & Upload Massal Item Packinglist -->
+        <div class="p-3 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs text-sky-900">
+            <span class="material-symbols-outlined text-[18px] text-semantic-steel-blue">upload_file</span>
+            <div>
+              <div class="font-bold">Input Massal Item Packinglist (Excel / CSV)</div>
+              <div class="text-[11px] text-sky-800">Unduh template, isi puluhan/ratusan item, lalu unggah langsung ke tabel di bawah.</div>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="WMSViewsOps.downloadPlTemplate('xlsx')" class="h-9 px-3 rounded-lg bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-[11px] flex items-center gap-1">
+              <span class="material-symbols-outlined text-[15px]">download</span>${tr('btn_dl_tpl_xlsx')}
+            </button>
+            <button type="button" onclick="WMSViewsOps.downloadPlTemplate('csv')" class="h-9 px-3 rounded-lg bg-white border border-border-structural text-on-surface hover:bg-slate-50 font-bold text-[11px] flex items-center gap-1">
+              <span class="material-symbols-outlined text-[15px]">download</span>CSV
+            </button>
+            <label class="h-9 px-3.5 rounded-lg bg-primary-container hover:bg-inverse-surface text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer">
+              <span class="material-symbols-outlined text-[16px]">cloud_upload</span>
+              <span>${tr('btn_upload_items')}</span>
+              <input type="file" accept=".xlsx,.xls,.csv" onchange="WMSViewsOps.handlePlUpload(this)" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Daftar Material & Harga -->
         <div class="border-t border-border-table pt-3">
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold uppercase text-on-surface">Daftar Material &amp; Harga Satuan</span>
+            <span class="text-xs font-bold uppercase text-on-surface">Daftar Item Material (<span id="plItemCountBadge">${_plFormItems.length}</span> baris)</span>
             <button type="button" onclick="WMSViewsOps.addPlRow()" class="h-8 px-3 rounded-lg border border-primary-container text-primary-container text-xs font-bold">+ Tambah Baris</button>
           </div>
-          <div id="plItemsWrap" class="space-y-2.5 max-h-64 overflow-y-auto pr-1"></div>
-          <div id="plTotalBar" class="mt-3 p-3 rounded-lg bg-slate-900 text-white flex justify-between items-center font-mono-data text-xs font-bold"></div>
+          <div id="plItemsWrap" class="space-y-2.5 max-h-72 overflow-y-auto pr-1"></div>
+          <div id="plTotalBar" class="mt-3 p-3 rounded-lg bg-slate-900 text-white flex flex-wrap justify-between items-center gap-2 font-mono-data text-xs font-bold"></div>
         </div>
 
         <div class="flex justify-end gap-2 pt-2 border-t border-border-table">
-          <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Batal</button>
-          <button type="submit" class="h-10 px-5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs">Simpan Packinglist</button>
+          <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">${tr('btn_cancel')}</button>
+          <button type="submit" class="h-10 px-5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs">${_plEditingNo ? 'Simpan Perubahan Packinglist' : 'Simpan Packinglist'}</button>
         </div>
       </form>
     `;
-    global.WMSApp.openModal(html, 'max-w-5xl');
+    global.WMSApp.openModal(html, 'max-w-6xl');
     renderPlFormRows();
+  }
+
+  function downloadPlTemplate(fmt) {
+    const sample = [
+      {
+        Kode_Barang: 'MAT-SYN-0042',
+        Brand: 'AEROSTRIDE',
+        Deskripsi: 'Synthetic Leather Matte 1.2mm',
+        Nama_Mandarin: '哑光合成革 1.2mm',
+        Ukuran: '137 CM',
+        Warna: 'Jet Black',
+        Kemasan: 'Roll',
+        Satuan: 'YARD',
+        Qty_Packinglist: 400,
+        Harga_Satuan: 42500,
+        Remark: 'Bulk'
+      },
+      {
+        Kode_Barang: 'MAT-THR-0550',
+        Brand: 'AEROSTRIDE',
+        Deskripsi: 'Benang Nylon Bonded 210D/3',
+        Nama_Mandarin: '尼龙邦迪线 210D/3',
+        Ukuran: '3000M',
+        Warna: 'Safety Orange',
+        Kemasan: 'Karton',
+        Satuan: 'CONE',
+        Qty_Packinglist: 50,
+        Harga_Satuan: 33500,
+        Remark: 'Allowance'
+      }
+    ];
+    global.DocEngineUI.exportRowsToFile(sample, 'Template_Item_Packinglist_WMS', fmt);
+  }
+
+  function handlePlUpload(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (typeof global.XLSX === 'undefined') {
+      global.WMSApp.toast('Library SheetJS sedang dimuat, coba sebentar lagi.', 'warning');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      try {
+        const wb = global.XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rawRows = global.XLSX.utils.sheet_to_json(ws, { defval: '' });
+        if (!rawRows.length) {
+          global.WMSApp.toast('File kosong — tidak ada baris item ditemukan.', 'warning');
+          return;
+        }
+        const parsed = rawRows.map(function (r) {
+          const remRaw = String(r.Remark || r.remark || 'Bulk').trim().toLowerCase();
+          return {
+            Kode_Barang: String(r.Kode_Barang || r['Kode Barang'] || '').trim(),
+            Brand: String(r.Brand || '').trim(),
+            Deskripsi: String(r.Deskripsi || '').trim(),
+            Nama_Mandarin: String(r.Nama_Mandarin || r['Nama Mandarin'] || '').trim(),
+            Ukuran: String(r.Ukuran || '-').trim(),
+            Warna: String(r.Warna || '-').trim(),
+            Kemasan: String(r.Kemasan || 'Roll').trim(),
+            Satuan: String(r.Satuan || 'PCS').trim(),
+            Qty_Packinglist: Number(r.Qty_Packinglist || r.Qty || 0),
+            Harga_Satuan: Number(r.Harga_Satuan || r.Harga || 0),
+            Remark: remRaw === 'allowance' ? 'Allowance' : 'Bulk'
+          };
+        }).filter(function (x) { return x.Kode_Barang || x.Deskripsi; });
+
+        if (!parsed.length) {
+          global.WMSApp.toast('Kolom Kode_Barang / Deskripsi tidak ditemukan. Gunakan Template resmi.', 'error');
+          return;
+        }
+        _plFormItems = parsed;
+        renderPlFormRows();
+        global.WMSApp.toast('Berhasil memuat ' + parsed.length + ' item Packinglist dari file!', 'success');
+      } catch (err) {
+        global.WMSApp.toast('Gagal membaca file: ' + err.message, 'error');
+      } finally {
+        input.value = '';
+      }
+    };
+    reader.readAsArrayBuffer(file);
   }
 
   function renderPlFormRows() {
     const mats = global.WMSApp.state.masters.material || [];
     const wrap = document.getElementById('plItemsWrap');
     if (!wrap) return;
-    let totQty = 0, totVal = 0;
+    const cntBadge = document.getElementById('plItemCountBadge');
+    if (cntBadge) cntBadge.textContent = _plFormItems.length;
 
+    let totQty = 0, totVal = 0;
     wrap.innerHTML = _plFormItems.map(function (it, idx) {
       const sub = Number(it.Qty_Packinglist || 0) * Number(it.Harga_Satuan || 0);
       totQty += Number(it.Qty_Packinglist || 0);
       totVal += sub;
       return `
-        <div class="p-3 rounded-lg bg-slate-50 border border-border-table grid grid-cols-2 sm:grid-cols-12 gap-2 items-end text-xs">
-          <div class="sm:col-span-2">
-            <label class="text-[10px] font-bold text-slate-500">Kode Barang</label>
-            <input list="matDatalist" value="${esc(it.Kode_Barang)}" onchange="WMSViewsOps.pickPlMat(${idx},this.value)" class="w-full h-9 rounded border-border-structural font-mono-data text-xs" required />
+        <div class="p-3 rounded-lg bg-slate-50 border border-border-table space-y-2 text-xs">
+          <div class="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+            <div class="sm:col-span-2">
+              <label class="text-[10px] font-bold text-slate-500">Kode Barang *</label>
+              <input list="matDatalist" value="${esc(it.Kode_Barang)}" onchange="WMSViewsOps.pickPlMat(${idx},this.value)" class="w-full h-9 rounded border-border-structural font-mono-data text-xs" required />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-[10px] font-bold text-slate-500">Brand *</label>
+              <input value="${esc(it.Brand)}" oninput="WMSViewsOps.updPlRow(${idx},'Brand',this.value)" class="w-full h-9 rounded border-border-structural text-xs" required />
+            </div>
+            <div class="col-span-2 sm:col-span-3">
+              <label class="text-[10px] font-bold text-slate-500">Deskripsi *</label>
+              <input value="${esc(it.Deskripsi)}" oninput="WMSViewsOps.updPlRow(${idx},'Deskripsi',this.value)" class="w-full h-9 rounded border-border-structural text-xs" required />
+            </div>
+            <div class="col-span-2 sm:col-span-3">
+              <label class="text-[10px] font-bold text-sky-700">${tr('lbl_mandarin')}</label>
+              <input value="${esc(it.Nama_Mandarin || '')}" oninput="WMSViewsOps.updPlRow(${idx},'Nama_Mandarin',this.value)" placeholder="中文名称..." class="w-full h-9 rounded border-sky-300 text-xs" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-[10px] font-bold text-amber-800">${tr('lbl_remark')} *</label>
+              <select onchange="WMSViewsOps.updPlRow(${idx},'Remark',this.value)" class="w-full h-9 rounded border-amber-300 text-xs font-bold">
+                <option value="Bulk" ${it.Remark !== 'Allowance' ? 'selected' : ''}>Bulk</option>
+                <option value="Allowance" ${it.Remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
+              </select>
+            </div>
           </div>
-          <div class="sm:col-span-2">
-            <label class="text-[10px] font-bold text-slate-500">Brand</label>
-            <input value="${esc(it.Brand)}" oninput="WMSViewsOps.updPlRow(${idx},'Brand',this.value)" class="w-full h-9 rounded border-border-structural text-xs" required />
-          </div>
-          <div class="col-span-2 sm:col-span-2">
-            <label class="text-[10px] font-bold text-slate-500">Deskripsi</label>
-            <input value="${esc(it.Deskripsi)}" oninput="WMSViewsOps.updPlRow(${idx},'Deskripsi',this.value)" class="w-full h-9 rounded border-border-structural text-xs" required />
-          </div>
-          <div class="sm:col-span-1">
-            <label class="text-[10px] font-bold text-slate-500">Ukuran</label>
-            <input value="${esc(it.Ukuran)}" oninput="WMSViewsOps.updPlRow(${idx},'Ukuran',this.value)" class="w-full h-9 rounded border-border-structural text-xs" />
-          </div>
-          <div class="sm:col-span-1">
-            <label class="text-[10px] font-bold text-slate-500">Warna</label>
-            <input value="${esc(it.Warna)}" oninput="WMSViewsOps.updPlRow(${idx},'Warna',this.value)" class="w-full h-9 rounded border-border-structural text-xs" />
-          </div>
-          <div class="sm:col-span-1">
-            <label class="text-[10px] font-bold text-slate-500">Qty PL</label>
-            <input type="number" min="1" value="${it.Qty_Packinglist}" oninput="WMSViewsOps.updPlRow(${idx},'Qty_Packinglist',this.value)" class="w-full h-9 rounded border-border-structural font-mono-data text-xs font-bold" required />
-          </div>
-          <div class="sm:col-span-2">
-            <label class="text-[10px] font-bold text-emerald-700">Harga Satuan *</label>
-            <input type="number" min="0" value="${it.Harga_Satuan}" oninput="WMSViewsOps.updPlRow(${idx},'Harga_Satuan',this.value)" class="w-full h-9 rounded border-emerald-400 font-mono-data text-xs font-bold" required />
-          </div>
-          <div class="sm:col-span-1 flex items-center justify-between gap-1">
-            <span class="font-mono-data text-[10px] font-bold text-slate-600 truncate" title="${rp(sub)}">${rp(sub)}</span>
-            <button type="button" onclick="WMSViewsOps.delPlRow(${idx})" class="text-red-600 hover:bg-red-50 p-1 rounded"><span class="material-symbols-outlined text-[18px]">delete</span></button>
+
+          <div class="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+            <div class="sm:col-span-2">
+              <label class="text-[10px] font-bold text-slate-500">Ukuran</label>
+              <input value="${esc(it.Ukuran)}" oninput="WMSViewsOps.updPlRow(${idx},'Ukuran',this.value)" class="w-full h-9 rounded border-border-structural text-xs" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-[10px] font-bold text-slate-500">Warna</label>
+              <input value="${esc(it.Warna)}" oninput="WMSViewsOps.updPlRow(${idx},'Warna',this.value)" class="w-full h-9 rounded border-border-structural text-xs" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-[10px] font-bold text-slate-500">${tr('lbl_packaging')}</label>
+              <input list="kemasanDatalist" value="${esc(it.Kemasan || '')}" oninput="WMSViewsOps.updPlRow(${idx},'Kemasan',this.value)" placeholder="Roll / Karton..." class="w-full h-9 rounded border-border-structural text-xs" />
+            </div>
+            <div class="sm:col-span-1">
+              <label class="text-[10px] font-bold text-slate-500">Satuan</label>
+              <input value="${esc(it.Satuan || 'PCS')}" oninput="WMSViewsOps.updPlRow(${idx},'Satuan',this.value)" class="w-full h-9 rounded border-border-structural font-mono-data text-xs" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-[10px] font-bold text-slate-500">Qty PL *</label>
+              <input type="number" min="0.01" step="any" value="${it.Qty_Packinglist}" oninput="WMSViewsOps.updPlRow(${idx},'Qty_Packinglist',this.value)" class="w-full h-9 rounded border-border-structural font-mono-data text-xs font-bold" required />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="text-[10px] font-bold text-emerald-700">Harga Satuan *</label>
+              <input type="number" min="0" step="any" value="${it.Harga_Satuan}" oninput="WMSViewsOps.updPlRow(${idx},'Harga_Satuan',this.value)" class="w-full h-9 rounded border-emerald-400 font-mono-data text-xs font-bold" required />
+            </div>
+            <div class="sm:col-span-1 flex items-center justify-between gap-1">
+              <span class="font-mono-data text-[10px] font-bold text-slate-600 truncate" title="${rp(sub)}">#${idx + 1}</span>
+              <button type="button" onclick="WMSViewsOps.delPlRow(${idx})" class="text-red-600 hover:bg-red-50 p-1 rounded"><span class="material-symbols-outlined text-[18px]">delete</span></button>
+            </div>
           </div>
         </div>`;
-    }).join('') + `<datalist id="matDatalist">${mats.map(function (m) { return `<option value="${esc(m.Kode_Barang)}">${esc(m.Brand)} — ${esc(m.Deskripsi)}</option>`; }).join('')}</datalist>`;
+    }).join('') +
+      `<datalist id="matDatalist">${mats.map(function (m) { return `<option value="${esc(m.Kode_Barang)}">${esc(m.Brand)} — ${esc(m.Deskripsi)}</option>`; }).join('')}</datalist>` +
+      `<datalist id="kemasanDatalist"><option value="Roll"></option><option value="Karton"></option><option value="Karung"></option><option value="Palet"></option><option value="Bale"></option><option value="Drum"></option><option value="Box"></option><option value="Pack"></option></datalist>`;
 
     document.getElementById('plTotalBar').innerHTML = `<span>Total Item: ${_plFormItems.length} • Total Qty: ${num(totQty)}</span><span class="text-orange-300">Total Nilai: ${rp(totVal)}</span>`;
   }
@@ -501,7 +700,7 @@
     }
   }
   function addPlRow() {
-    _plFormItems.push({ Kode_Barang: '', Brand: '', Deskripsi: '', Ukuran: '-', Warna: '-', Satuan: 'PCS', Qty_Packinglist: 1, Harga_Satuan: 0 });
+    _plFormItems.push({ Kode_Barang: '', Brand: '', Deskripsi: '', Nama_Mandarin: '', Ukuran: '-', Warna: '-', Kemasan: 'Roll', Satuan: 'PCS', Qty_Packinglist: 1, Harga_Satuan: 0, Remark: 'Bulk' });
     renderPlFormRows();
   }
   function delPlRow(idx) {
@@ -516,6 +715,7 @@
     const supOpt = supEl.options[supEl.selectedIndex];
     const header = {
       No_Packinglist: document.getElementById('plNo').value.trim(),
+      No_Kontainer: document.getElementById('plKontainer').value.trim(),
       Sumber: document.getElementById('plSumber').value,
       Tgl_Packinglist: document.getElementById('plTgl').value,
       Supplier_ID: supEl.value,
@@ -524,8 +724,10 @@
       Mata_Uang: document.getElementById('plCurr').value,
       Kurs_IDR: Number(document.getElementById('plKurs').value || 1)
     };
-    const res = await global.WMSApi.call('packinglist.save', { header: header, items: _plFormItems });
+    const action = _plEditingNo ? 'packinglist.update' : 'packinglist.save';
+    const res = await global.WMSApi.call(action, { header: header, items: _plFormItems });
     if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+    _plEditingNo = null;
     global.WMSApp.toast(res.message, 'success');
     global.WMSApp.closeModal();
     await global.WMSApp.refreshData(true);
@@ -550,6 +752,7 @@
           <div>
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-mono-data text-lg font-extrabold">${esc(hdr.No_Packinglist)}</span>
+              ${hdr.No_Kontainer ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono-data font-bold bg-slate-700 text-orange-200">Kontainer: ${esc(hdr.No_Kontainer)}</span>` : ''}
               <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500 text-white">${esc(hdr.Sumber)}</span>
               <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white">${esc(hdr.Status_Bongkar)}</span>
             </div>
@@ -567,23 +770,27 @@
             return `
               <div class="wms-card p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center" data-unld-row="${esc(d.PL_Detail_ID)}">
                 <div class="lg:col-span-5">
-                  <div class="flex items-center gap-2 flex-wrap">
+                  <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="font-mono-data font-bold text-sm text-on-surface">${esc(d.Kode_Barang)}</span>
                     <span class="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold">${esc(d.Brand)}</span>
                     <span class="px-2 py-0.5 rounded bg-slate-100 font-mono-data text-[10px]">${esc(d.No_PO_Internal)}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${d.Remark === 'Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}">${esc(d.Remark || 'Bulk')}</span>
                   </div>
-                  <div class="text-xs text-on-surface mt-1 font-medium">${esc(d.Deskripsi)} — <strong>${esc(d.Ukuran)} / ${esc(d.Warna)}</strong></div>
+                  <div class="text-xs text-on-surface mt-1 font-medium">${esc(d.Deskripsi)}${d.Nama_Mandarin ? ' <span class="text-sky-700 font-semibold">(' + esc(d.Nama_Mandarin) + ')</span>' : ''} — <strong>${esc(d.Ukuran)} / ${esc(d.Warna)}</strong>${d.Kemasan ? ' • Kemasan: <strong>' + esc(d.Kemasan) + '</strong>' : ''}</div>
                   <div class="text-[11px] font-mono-data text-on-surface-variant mt-0.5">Qty PL: <strong>${num(d.Qty_Packinglist)} ${esc(d.Satuan)}</strong> • Sudah Bongkar: <strong>${num(d.Qty_Aktual_Bongkar)}</strong> • Harga: <strong class="text-emerald-700">${rp(d.Harga_Satuan)}</strong></div>
                 </div>
                 <div class="lg:col-span-2">
                   <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Qty Aktual Bongkar</label>
-                  <input type="number" min="0" step="any" value="${sisa}" data-sisa="${sisa}" data-plqty="${d.Qty_Packinglist}" data-prev="${d.Qty_Aktual_Bongkar || 0}" class="unld-qty w-full h-11 rounded-lg border-2 border-primary-container font-mono-data font-bold text-sm" />
+                  <input type="number" min="0" step="any" value="${sisa}" data-sisa="${sisa}" class="unld-qty w-full h-11 rounded-lg border-2 border-primary-container font-mono-data font-bold text-sm" />
                 </div>
                 <div class="lg:col-span-3">
                   <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lokator Penempatan *</label>
                   <div class="flex gap-1.5">
                     <select class="unld-lok flex-1 h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold">
-                      ${loks.map(function (l) { return `<option value="${esc(l.Kode_Lokator)}">${esc(l.Kode_Lokator)} (${esc(l.Tipe_Lokator)})</option>`; }).join('')}
+                      ${loks.map(function (l) {
+                        const sel = d.Remark === 'Allowance' && l.Tipe_Lokator === 'Allowance' ? 'selected' : '';
+                        return `<option value="${esc(l.Kode_Lokator)}" ${sel}>${esc(l.Kode_Lokator)} (${esc(l.Tipe_Lokator)})</option>`;
+                      }).join('')}
                     </select>
                     <button type="button" onclick="WMSViewsOps.scanLocatorForRow(this)" class="h-11 w-11 rounded-lg bg-slate-100 hover:bg-orange-100 flex items-center justify-center shrink-0" title="Scan QR Lokator">
                       <span class="material-symbols-outlined text-[20px]">qr_code_scanner</span>
@@ -650,28 +857,24 @@
     global.WMSApp.toast(res.message, 'success');
     await global.WMSApp.refreshData(true);
 
-    // Tawarkan cetak Barcode Lot & Report Penerimaan per Packinglist
     const lots = (res.data && res.data.lots) || [];
-    const modalHtml = `
+    global.WMSApp.openModal(`
       <div class="p-6 text-center space-y-4">
-        <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
-          <span class="material-symbols-outlined text-[34px]">verified</span>
-        </div>
+        <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center"><span class="material-symbols-outlined text-[34px]">verified</span></div>
         <div>
           <h3 class="font-bold text-base text-on-surface">Stok Resmi Diakui (${esc(res.data.No_Terima)})</h3>
           <p class="text-xs text-on-surface-variant mt-1">${lots.length} lot material telah ditempatkan ke lokator. Anda dapat langsung mencetak Label Barcode Lot atau Report Penerimaan Packinglist.</p>
         </div>
         <div class="flex flex-col sm:flex-row gap-2 justify-center">
-          ${lots[0] ? `<button onclick='WMSApp.closeModal();StrukUI.cetakLabelLot(${JSON.stringify(lots[0]).replace(/'/g, "&#39;")})' class="h-11 px-4 rounded-lg bg-secondary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">barcode</span>Cetak Barcode Lot Pertama</button>` : ''}
+          ${lots[0] ? `<button onclick='WMSApp.closeModal();StrukUI.cetakLabelLot(${JSON.stringify(lots[0]).replace(/'/g, "&#39;")})' class="h-11 px-4 rounded-lg bg-secondary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">barcode</span>Cetak Barcode Lot</button>` : ''}
           <button onclick="WMSApp.closeModal();WMSApp.openReport('packinglist','${esc(noPl)}')" class="h-11 px-4 rounded-lg bg-primary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>Report Penerimaan PDF</button>
           <button onclick="WMSApp.closeModal();WMSApp.go('packinglist')" class="h-11 px-4 rounded-lg border border-border-structural text-xs font-bold">Selesai</button>
         </div>
-      </div>`;
-    global.WMSApp.openModal(modalHtml, 'max-w-lg');
+      </div>`, 'max-w-lg');
   }
 
   // ==========================================================================
-  // 3. BARANG KELUAR KE 11 LINE PRODUKSI (OUTBOUND)
+  // 3. BARANG KELUAR KE 11 LINE PRODUKSI (OUTBOUND + OWNER EDIT)
   // ==========================================================================
   function quickOutboundLot(idStok) {
     const lot = (global.WMSApp.state.stok || []).find(function (s) { return s.ID_Stok === idStok; });
@@ -684,6 +887,7 @@
 
   function renderOutbound() {
     const st = global.WMSApp.state;
+    const owner = isOwnerUser();
     const lines = st.masters.produksi || [];
     const activeLots = (st.stok || []).filter(function (s) { return Number(s.Qty_Saldo) > 0; });
 
@@ -717,7 +921,6 @@
             </div>
           </div>
 
-          <!-- Scan & Tambah Material ke Keranjang Keluar -->
           <div class="wms-card p-4 space-y-3">
             <div class="flex flex-col sm:flex-row gap-2">
               <button type="button" onclick="WMSViewsOps.scanAddOutbound()" class="h-11 px-4 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0">
@@ -736,12 +939,9 @@
               <table class="wms-table w-full text-left text-xs">
                 <thead>
                   <tr>
-                    <th class="px-3 py-2">Lokator Asal</th>
-                    <th class="px-3 py-2">PO Internal &amp; Kode</th>
-                    <th class="px-3 py-2">Brand / Uk / Warna</th>
-                    <th class="px-3 py-2 text-right">Saldo</th>
-                    <th class="px-3 py-2 w-36">Qty Keluar *</th>
-                    <th class="px-3 py-2"></th>
+                    <th class="px-3 py-2">Lokator Asal</th><th class="px-3 py-2">PO Internal &amp; Kode</th>
+                    <th class="px-3 py-2">Brand / Uk / Warna</th><th class="px-3 py-2 text-right">Saldo</th>
+                    <th class="px-3 py-2 w-36">Qty Keluar *</th><th class="px-3 py-2"></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -754,7 +954,6 @@
                       <td class="px-3 py-2.5 font-mono-data text-right font-bold text-emerald-700">${num(c.lot.Qty_Saldo)} ${esc(c.lot.Satuan)}</td>
                       <td class="px-3 py-2.5">
                         <input type="number" min="0.01" max="${c.lot.Qty_Saldo}" step="any" value="${c.Qty_Keluar}" oninput="WMSViewsOps.updOutboundQty(${idx},this.value)" class="w-full h-10 rounded-lg font-mono-data font-bold text-xs ${over ? 'border-2 border-red-600 bg-red-50' : 'border-border-structural'}" required />
-                        ${over ? '<div class="text-[10px] text-red-600 font-bold mt-0.5">Melebihi saldo!</div>' : ''}
                       </td>
                       <td class="px-3 py-2.5 text-right"><button type="button" onclick="WMSViewsOps.delOutboundItem(${idx})" class="text-red-600 p-1"><span class="material-symbols-outlined text-[18px]">delete</span></button></td>
                     </tr>`;
@@ -776,13 +975,8 @@
           <table class="wms-table w-full text-left text-xs">
             <thead>
               <tr>
-                <th class="px-4 py-3">No. Slip Keluar</th>
-                <th class="px-4 py-3">Tanggal</th>
-                <th class="px-4 py-3">Tujuan Produksi</th>
-                <th class="px-4 py-3">Peminta / Penyiap</th>
-                <th class="px-4 py-3">Material &amp; Lokator</th>
-                <th class="px-4 py-3 text-right">Qty Keluar</th>
-                <th class="px-4 py-3 text-right">Report</th>
+                <th class="px-4 py-3">No. Slip Keluar</th><th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Tujuan Produksi</th>
+                <th class="px-4 py-3">Peminta / Penyiap</th><th class="px-4 py-3">Material &amp; Lokator</th><th class="px-4 py-3 text-right">Qty Keluar</th><th class="px-4 py-3 text-right">Aksi / Report</th>
               </tr>
             </thead>
             <tbody>
@@ -794,7 +988,8 @@
                   <td class="px-4 py-2.5"><strong>${esc(r.Nama_Peminta)}</strong><div class="text-[10px] text-slate-500">Penyiap: ${esc(r.Nama_Penyiap)}</div></td>
                   <td class="px-4 py-2.5"><span class="font-mono-data font-bold">${esc(r.Kode_Barang)}</span> (${esc(r.Kode_Lokator_Asal)})<div class="text-[10px] text-slate-500">${esc(r.No_PO_Internal)} • ${esc(r.Ukuran)}/${esc(r.Warna)}</div></td>
                   <td class="px-4 py-2.5 font-mono-data text-right font-bold text-secondary-container">${num(r.Qty_Keluar)} ${esc(r.Satuan)}</td>
-                  <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                  <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                    ${owner ? `<button onclick='WMSViewsOps.openEditOutboundModal(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button>` : ''}
                     <button onclick="WMSApp.openReport('outbound','${esc(r.No_Slip_Keluar)}')" class="h-8 px-2.5 rounded-lg border border-primary-container text-primary-container font-bold text-[11px]">PDF A4</button>
                   </td>
                 </tr>`;
@@ -807,6 +1002,46 @@
     document.getElementById('mainContent').innerHTML = html;
   }
 
+  function openEditOutboundModal(row) {
+    const lines = global.WMSApp.state.masters.produksi || [];
+    global.WMSApp.openModal(`
+      <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between">
+        <h3 class="font-bold text-sm">Edit Barang Keluar (Owner) — ${esc(row.No_Slip_Keluar)}</h3>
+        <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form onsubmit="WMSViewsOps.submitEditOutbound(event,'${esc(row.No_Slip_Keluar)}','${esc(row.ID_Stok)}')" class="p-5 space-y-3">
+        <div class="p-2.5 rounded-lg bg-slate-50 border text-xs font-mono-data">Material: <strong>${esc(row.Kode_Barang)}</strong> • Lokator: <strong>${esc(row.Kode_Lokator_Asal)}</strong></div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Tujuan Produksi</label>
+          <select name="Tujuan_Produksi" class="w-full h-10 rounded-lg border-border-structural text-xs font-bold">
+            ${lines.map(function (l) { return `<option value="${esc(l.Nama_Line)}" ${l.Nama_Line === row.Tujuan_Produksi ? 'selected' : ''}>${esc(l.Nama_Line)}</option>`; }).join('')}
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="block text-xs font-bold mb-1">Nama Peminta</label><input name="Nama_Peminta" required value="${esc(row.Nama_Peminta)}" class="w-full h-10 rounded-lg border-border-structural text-xs" /></div>
+          <div><label class="block text-xs font-bold mb-1">Nama Penyiap</label><input name="Nama_Penyiap" required value="${esc(row.Nama_Penyiap)}" class="w-full h-10 rounded-lg border-border-structural text-xs" /></div>
+        </div>
+        <div><label class="block text-xs font-bold mb-1">Qty Keluar (Saldo stok otomatis terkoreksi)</label><input name="Qty_Keluar" type="number" min="0.01" step="any" required value="${row.Qty_Keluar}" class="w-full h-10 rounded-lg border-border-structural font-mono-data font-bold text-xs" /></div>
+        <div><label class="block text-xs font-bold mb-1">Catatan</label><input name="Catatan" value="${esc(row.Catatan || '')}" class="w-full h-10 rounded-lg border-border-structural text-xs" /></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Batal</button>
+          <button type="submit" class="h-10 px-5 rounded-lg bg-secondary-container text-white font-bold text-xs">Simpan Perubahan</button>
+        </div>
+      </form>`, 'max-w-md');
+  }
+
+  async function submitEditOutbound(e, noSlip, idStok) {
+    e.preventDefault();
+    const d = { No_Slip_Keluar: noSlip, ID_Stok: idStok };
+    new FormData(e.target).forEach(function (v, k) { d[k] = k === 'Qty_Keluar' ? Number(v) : String(v).trim(); });
+    const res = await global.WMSApi.call('outbound.update', d);
+    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+    global.WMSApp.closeModal();
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(true);
+    renderOutbound();
+  }
+
   function setOutboundTab(t) { _outboundTab = t; renderOutbound(); }
   function addLotToOutbound(code) {
     const q = String(code || '').trim().toUpperCase();
@@ -814,20 +1049,13 @@
       return Number(s.Qty_Saldo) > 0 && (String(s.ID_Stok).toUpperCase() === q || String(s.Kode_Barang).toUpperCase() === q);
     });
     if (!lot) { global.WMSApp.toast('Lot/Kode "' + code + '" tidak ditemukan atau saldo 0.', 'error'); return; }
-    if (_outboundCart.some(function (c) { return c.ID_Stok === lot.ID_Stok; })) {
-      global.WMSApp.toast('Lot sudah ada di keranjang.', 'info'); return;
-    }
+    if (_outboundCart.some(function (c) { return c.ID_Stok === lot.ID_Stok; })) { global.WMSApp.toast('Lot sudah ada di keranjang.', 'info'); return; }
     _outboundCart.push({ lot: lot, ID_Stok: lot.ID_Stok, Qty_Keluar: 1 });
     renderOutbound();
     global.WMSApp.toast('Ditambahkan: ' + lot.Kode_Barang + ' (' + lot.Kode_Lokator + ')', 'success');
   }
-  function addSelectedOutbound() {
-    const v = document.getElementById('outPickLot').value;
-    if (v) addLotToOutbound(v);
-  }
-  function scanAddOutbound() {
-    global.WMSScanner.openScanModal('Scan Barcode/QR Lot untuk Pengeluaran', addLotToOutbound);
-  }
+  function addSelectedOutbound() { const v = document.getElementById('outPickLot').value; if (v) addLotToOutbound(v); }
+  function scanAddOutbound() { global.WMSScanner.openScanModal('Scan Barcode/QR Lot untuk Pengeluaran', addLotToOutbound); }
   function updOutboundQty(idx, val) { _outboundCart[idx].Qty_Keluar = Number(val || 0); }
   function delOutboundItem(idx) { _outboundCart.splice(idx, 1); renderOutbound(); }
   function clearOutbound() { _outboundCart = []; renderOutbound(); }
@@ -870,10 +1098,11 @@
   }
 
   // ==========================================================================
-  // 4. RETUR BARANG DARI PRODUKSI
+  // 4. RETUR BARANG DARI PRODUKSI (+ OWNER EDIT)
   // ==========================================================================
   function renderRetur() {
     const st = global.WMSApp.state;
+    const owner = isOwnerUser();
     const lines = st.masters.produksi || [];
     const loks = st.masters.lokator || [];
     const mats = st.masters.material || [];
@@ -894,14 +1123,8 @@
                 ${lines.map(function (l) { return `<option value="${esc(l.Nama_Line)}">${esc(l.Nama_Line)}</option>`; }).join('')}
               </select>
             </div>
-            <div>
-              <label class="block text-xs font-bold mb-1">Nama Pengembali (Produksi) *</label>
-              <input id="retPengembali" required type="text" placeholder="Nama operator produksi..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold mb-1">Nama Penerima (Gudang) *</label>
-              <input id="retPenerima" required type="text" value="${esc((st.user && st.user.nama) || '')}" class="w-full h-11 rounded-lg border-border-structural text-xs" />
-            </div>
+            <div><label class="block text-xs font-bold mb-1">Nama Pengembali (Produksi) *</label><input id="retPengembali" required type="text" placeholder="Nama operator produksi..." class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
+            <div><label class="block text-xs font-bold mb-1">Nama Penerima (Gudang) *</label><input id="retPenerima" required type="text" value="${esc((st.user && st.user.nama) || '')}" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2 border-t border-border-table">
@@ -915,14 +1138,8 @@
               <input id="retPo" list="retPoList" required placeholder="PO-INT-..." class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs" />
               <datalist id="retPoList">${(st.masters.po || []).map(function (p) { return `<option value="${esc(p.No_PO_Internal)}"></option>`; }).join('')}</datalist>
             </div>
-            <div>
-              <label class="block text-xs font-bold mb-1">Brand</label>
-              <input id="retBrand" type="text" class="w-full h-11 rounded-lg border-border-structural text-xs" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold mb-1">Deskripsi</label>
-              <input id="retDesk" type="text" class="w-full h-11 rounded-lg border-border-structural text-xs" />
-            </div>
+            <div><label class="block text-xs font-bold mb-1">Brand</label><input id="retBrand" type="text" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
+            <div><label class="block text-xs font-bold mb-1">Deskripsi</label><input id="retDesk" type="text" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
             <div class="grid grid-cols-2 gap-2">
               <div><label class="block text-xs font-bold mb-1">Ukuran</label><input id="retUkuran" type="text" value="-" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
               <div><label class="block text-xs font-bold mb-1">Warna</label><input id="retWarna" type="text" value="-" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
@@ -940,15 +1157,10 @@
             <div>
               <label class="block text-xs font-bold mb-1">Kondisi Barang</label>
               <select id="retKondisi" class="w-full h-11 rounded-lg border-border-structural text-xs font-semibold">
-                <option value="Baik">Baik (Layak Pakai)</option>
-                <option value="Perlu Cek">Perlu Pengecekan QC</option>
-                <option value="Rijek">Rijek / Cacat</option>
+                <option value="Baik">Baik (Layak Pakai)</option><option value="Perlu Cek">Perlu Pengecekan QC</option><option value="Rijek">Rijek / Cacat</option>
               </select>
             </div>
-            <div>
-              <label class="block text-xs font-bold mb-1">Alasan Retur</label>
-              <input id="retAlasan" type="text" placeholder="Sisa produksi / salah ambil..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
-            </div>
+            <div><label class="block text-xs font-bold mb-1">Alasan Retur</label><input id="retAlasan" type="text" placeholder="Sisa produksi / salah ambil..." class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
           </div>
 
           <div class="flex justify-end pt-2">
@@ -963,7 +1175,7 @@
             <thead>
               <tr>
                 <th class="px-4 py-3">No. Retur</th><th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Asal Produksi</th>
-                <th class="px-4 py-3">Pengembali / Penerima</th><th class="px-4 py-3">Material &amp; Lokator</th><th class="px-4 py-3 text-right">Qty</th><th class="px-4 py-3 text-right">Report</th>
+                <th class="px-4 py-3">Pengembali / Penerima</th><th class="px-4 py-3">Material &amp; Lokator</th><th class="px-4 py-3 text-right">Qty</th><th class="px-4 py-3 text-right">Aksi / Report</th>
               </tr>
             </thead>
             <tbody>
@@ -975,7 +1187,10 @@
                   <td class="px-4 py-2.5">${esc(r.Nama_Pengembali)} / ${esc(r.Nama_Penerima)}</td>
                   <td class="px-4 py-2.5 font-mono-data">${esc(r.Kode_Barang)} → <strong>${esc(r.Kode_Lokator_Tujuan)}</strong></td>
                   <td class="px-4 py-2.5 font-mono-data text-right font-bold text-emerald-700">+${num(r.Qty_Retur)} ${esc(r.Satuan)}</td>
-                  <td class="px-4 py-2.5 text-right"><button onclick="WMSApp.openReport('retur','${esc(r.No_Retur)}')" class="h-8 px-2.5 rounded-lg border border-primary-container text-primary-container font-bold text-[11px]">PDF</button></td>
+                  <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                    ${owner ? `<button onclick='WMSViewsOps.openEditReturModal(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button>` : ''}
+                    <button onclick="WMSApp.openReport('retur','${esc(r.No_Retur)}')" class="h-8 px-2.5 rounded-lg border border-primary-container text-primary-container font-bold text-[11px]">PDF</button>
+                  </td>
                 </tr>`;
               }).join('') || '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Belum ada transaksi retur produksi.</td></tr>'}
             </tbody>
@@ -984,6 +1199,55 @@
       </div>
     `;
     document.getElementById('mainContent').innerHTML = html;
+  }
+
+  function openEditReturModal(row) {
+    const lines = global.WMSApp.state.masters.produksi || [];
+    global.WMSApp.openModal(`
+      <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between">
+        <h3 class="font-bold text-sm">Edit Retur Produksi (Owner) — ${esc(row.No_Retur)}</h3>
+        <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form onsubmit="WMSViewsOps.submitEditRetur(event,'${esc(row.No_Retur)}')" class="p-5 space-y-3">
+        <div>
+          <label class="block text-xs font-bold mb-1">Asal Produksi</label>
+          <select name="Asal_Produksi" class="w-full h-10 rounded-lg border-border-structural text-xs font-bold">
+            ${lines.map(function (l) { return `<option value="${esc(l.Nama_Line)}" ${l.Nama_Line === row.Asal_Produksi ? 'selected' : ''}>${esc(l.Nama_Line)}</option>`; }).join('')}
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="block text-xs font-bold mb-1">Pengembali</label><input name="Nama_Pengembali" required value="${esc(row.Nama_Pengembali)}" class="w-full h-10 rounded-lg border-border-structural text-xs" /></div>
+          <div><label class="block text-xs font-bold mb-1">Penerima</label><input name="Nama_Penerima" required value="${esc(row.Nama_Penerima)}" class="w-full h-10 rounded-lg border-border-structural text-xs" /></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="block text-xs font-bold mb-1">Qty Retur</label><input name="Qty_Retur" type="number" min="0.01" step="any" required value="${row.Qty_Retur}" class="w-full h-10 rounded-lg border-border-structural font-mono-data font-bold text-xs" /></div>
+          <div>
+            <label class="block text-xs font-bold mb-1">Kondisi</label>
+            <select name="Kondisi_Barang" class="w-full h-10 rounded-lg border-border-structural text-xs">
+              <option value="Baik" ${row.Kondisi_Barang === 'Baik' ? 'selected' : ''}>Baik</option>
+              <option value="Perlu Cek" ${row.Kondisi_Barang === 'Perlu Cek' ? 'selected' : ''}>Perlu Cek</option>
+              <option value="Rijek" ${row.Kondisi_Barang === 'Rijek' ? 'selected' : ''}>Rijek</option>
+            </select>
+          </div>
+        </div>
+        <div><label class="block text-xs font-bold mb-1">Alasan Retur</label><input name="Alasan_Retur" value="${esc(row.Alasan_Retur || '')}" class="w-full h-10 rounded-lg border-border-structural text-xs" /></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Batal</button>
+          <button type="submit" class="h-10 px-5 rounded-lg bg-secondary-container text-white font-bold text-xs">Simpan Perubahan</button>
+        </div>
+      </form>`, 'max-w-md');
+  }
+
+  async function submitEditRetur(e, noRetur) {
+    e.preventDefault();
+    const d = { No_Retur: noRetur };
+    new FormData(e.target).forEach(function (v, k) { d[k] = k === 'Qty_Retur' ? Number(v) : String(v).trim(); });
+    const res = await global.WMSApi.call('retur.update', d);
+    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+    global.WMSApp.closeModal();
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(true);
+    renderRetur();
   }
 
   function setReturTab(t) { _returTab = t; renderRetur(); }
@@ -1022,16 +1286,14 @@
   }
 
   // ==========================================================================
-  // 5. PINDAH LOKATOR & PENANGANAN BARANG RIJEK (SCRAP / REJECT / ALLOWANCE)
+  // 5. PINDAH LOKATOR & PENANGANAN BARANG RIJEK (+ OWNER EDIT)
   // ==========================================================================
   let _mutasiPresetLot = '';
-  function quickMutasiLot(idStok) {
-    _mutasiPresetLot = idStok;
-    global.WMSApp.go('mutasi');
-  }
+  function quickMutasiLot(idStok) { _mutasiPresetLot = idStok; global.WMSApp.go('mutasi'); }
 
   function renderMutasi() {
     const st = global.WMSApp.state;
+    const owner = isOwnerUser();
     const activeLots = (st.stok || []).filter(function (s) { return Number(s.Qty_Saldo) > 0; });
     const tipeMap = { Pindah_Lokator: 'Reguler', Ke_Scrap: 'Scrap', Ke_Reject: 'Reject', Ke_Allowance: 'Allowance' };
     const targetTipe = tipeMap[_mutasiJenis];
@@ -1044,27 +1306,21 @@
       { id: 'Ke_Reject', title: 'Ke Lokator REJECT', sub: 'Material cacat / klaim QC', icon: 'report_problem', cls: 'border-semantic-crimson bg-red-50 text-semantic-crimson' },
       { id: 'Ke_Allowance', title: 'Ke Lokator ALLOWANCE', sub: 'Stok cadangan allowance', icon: 'shield', cls: 'border-semantic-amber bg-amber-50 text-amber-800' }
     ];
-
     const isDanger = _mutasiJenis === 'Ke_Scrap' || _mutasiJenis === 'Ke_Reject';
 
     const html = `
       <div class="wms-view-enter space-y-5">
-        <!-- 4 Kartu Pilihan Jenis Mutasi -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
           ${cards.map(function (c) {
             const act = _mutasiJenis === c.id;
             return `
               <button onclick="WMSViewsOps.setMutasiJenis('${c.id}')" class="p-3.5 rounded-xl border-2 text-left transition-all ${act ? c.cls + ' shadow-md' : 'bg-white border-border-structural hover:bg-slate-50'}">
-                <div class="flex items-center gap-2 font-bold text-xs">
-                  <span class="material-symbols-outlined text-[20px]">${c.icon}</span>
-                  <span>${c.title}</span>
-                </div>
+                <div class="flex items-center gap-2 font-bold text-xs"><span class="material-symbols-outlined text-[20px]">${c.icon}</span><span>${c.title}</span></div>
                 <div class="text-[11px] opacity-80 mt-1">${c.sub}</div>
               </button>`;
           }).join('')}
         </div>
 
-        <!-- Form Mutasi -->
         <form onsubmit="WMSViewsOps.submitMutasi(event)" class="wms-card p-5 space-y-4">
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div class="space-y-3">
@@ -1078,10 +1334,7 @@
                 </select>
                 <button type="button" onclick="WMSViewsOps.scanMutasiAsal()" class="h-11 px-3 rounded-lg bg-primary-container text-white"><span class="material-symbols-outlined">qr_code_scanner</span></button>
               </div>
-              <div>
-                <label class="block text-xs font-bold mb-1">Qty Dipindahkan *</label>
-                <input id="mutQty" required type="number" min="0.01" step="any" placeholder="Masukkan jumlah..." class="w-full h-11 rounded-lg border-border-structural font-mono-data font-bold text-sm" />
-              </div>
+              <div><label class="block text-xs font-bold mb-1">Qty Dipindahkan *</label><input id="mutQty" required type="number" min="0.01" step="any" placeholder="Masukkan jumlah..." class="w-full h-11 rounded-lg border-border-structural font-mono-data font-bold text-sm" /></div>
             </div>
 
             <div class="space-y-3">
@@ -1089,10 +1342,7 @@
               <select id="mutLokTujuan" required class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold">
                 ${lokOptions.map(function (l) { return `<option value="${esc(l.Kode_Lokator)}">${esc(l.Kode_Lokator)} — ${esc(l.Nama_Zona)} (${esc(l.Tipe_Lokator)})</option>`; }).join('')}
               </select>
-              <div>
-                <label class="block text-xs font-bold mb-1">Alasan Pemindahan / Keterangan Rijek *</label>
-                <input id="mutAlasan" required type="text" placeholder="Contoh: Sobek saat bongkar / warna belang / pindah rak..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
-              </div>
+              <div><label class="block text-xs font-bold mb-1">Alasan Pemindahan / Keterangan Rijek *</label><input id="mutAlasan" required type="text" placeholder="Contoh: Sobek saat bongkar / warna belang / pindah rak..." class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
             </div>
           </div>
 
@@ -1103,14 +1353,13 @@
           </div>
         </form>
 
-        <!-- Riwayat Mutasi -->
         <div class="wms-card overflow-x-auto">
           <div class="px-4 py-3 border-b border-border-table flex items-center justify-between">
             <span class="text-xs font-bold uppercase text-on-surface">Riwayat Mutasi Lokator &amp; Rijek</span>
             <button onclick="WMSApp.openReport('mutasi','')" class="text-xs font-bold text-secondary-container hover:underline">Cetak Laporan PDF →</button>
           </div>
           <table class="wms-table w-full text-left text-xs">
-            <thead><tr><th class="px-4 py-2.5">No. Mutasi</th><th class="px-4 py-2.5">Jenis</th><th class="px-4 py-2.5">Material</th><th class="px-4 py-2.5">Asal → Tujuan</th><th class="px-4 py-2.5 text-right">Qty</th><th class="px-4 py-2.5">Alasan</th></tr></thead>
+            <thead><tr><th class="px-4 py-2.5">No. Mutasi</th><th class="px-4 py-2.5">Jenis</th><th class="px-4 py-2.5">Material</th><th class="px-4 py-2.5">Asal → Tujuan</th><th class="px-4 py-2.5 text-right">Qty</th><th class="px-4 py-2.5">Alasan</th>${owner ? '<th class="px-4 py-2.5 text-right">Aksi</th>' : ''}</tr></thead>
             <tbody>
               ${(st.transaksi.mutasi || []).map(function (m) {
                 const badge = m.Jenis_Mutasi === 'Ke_Reject' || m.Jenis_Mutasi === 'Ke_Scrap' ? 'bg-red-100 text-red-800' : (m.Jenis_Mutasi === 'Ke_Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-800');
@@ -1121,14 +1370,53 @@
                   <td class="px-4 py-2.5 font-mono-data font-bold">${esc(m.Lokator_Asal)} → ${esc(m.Lokator_Tujuan)}</td>
                   <td class="px-4 py-2.5 font-mono-data text-right font-bold">${num(m.Qty_Mutasi)}</td>
                   <td class="px-4 py-2.5">${esc(m.Alasan)}</td>
+                  ${owner ? `<td class="px-4 py-2.5 text-right"><button onclick='WMSViewsOps.openEditMutasiModal(${JSON.stringify(m).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button></td>` : ''}
                 </tr>`;
-              }).join('') || '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Belum ada riwayat mutasi lokator.</td></tr>'}
+              }).join('') || '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Belum ada riwayat mutasi lokator.</td></tr>'}
             </tbody>
           </table>
         </div>
       </div>
     `;
     document.getElementById('mainContent').innerHTML = html;
+  }
+
+  function openEditMutasiModal(row) {
+    global.WMSApp.openModal(`
+      <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between">
+        <h3 class="font-bold text-sm">Edit Mutasi Lokator (Owner) — ${esc(row.No_Mutasi)}</h3>
+        <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form onsubmit="WMSViewsOps.submitEditMutasi(event,'${esc(row.No_Mutasi)}')" class="p-5 space-y-3">
+        <div class="p-2.5 rounded-lg bg-slate-50 border text-xs font-mono-data">${esc(row.Kode_Barang)} • ${esc(row.Lokator_Asal)} → ${esc(row.Lokator_Tujuan)}</div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Jenis Mutasi</label>
+          <select name="Jenis_Mutasi" class="w-full h-10 rounded-lg border-border-structural text-xs font-bold">
+            <option value="Pindah_Lokator" ${row.Jenis_Mutasi === 'Pindah_Lokator' ? 'selected' : ''}>Pindah Rak Reguler</option>
+            <option value="Ke_Scrap" ${row.Jenis_Mutasi === 'Ke_Scrap' ? 'selected' : ''}>Ke Lokator Scrap</option>
+            <option value="Ke_Reject" ${row.Jenis_Mutasi === 'Ke_Reject' ? 'selected' : ''}>Ke Lokator Reject</option>
+            <option value="Ke_Allowance" ${row.Jenis_Mutasi === 'Ke_Allowance' ? 'selected' : ''}>Ke Lokator Allowance</option>
+          </select>
+        </div>
+        <div><label class="block text-xs font-bold mb-1">Qty Mutasi (Saldo asal &amp; tujuan otomatis terkoreksi)</label><input name="Qty_Mutasi" type="number" min="0.01" step="any" required value="${row.Qty_Mutasi}" class="w-full h-10 rounded-lg border-border-structural font-mono-data font-bold text-xs" /></div>
+        <div><label class="block text-xs font-bold mb-1">Alasan / Keterangan</label><input name="Alasan" required value="${esc(row.Alasan || '')}" class="w-full h-10 rounded-lg border-border-structural text-xs" /></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Batal</button>
+          <button type="submit" class="h-10 px-5 rounded-lg bg-secondary-container text-white font-bold text-xs">Simpan Perubahan</button>
+        </div>
+      </form>`, 'max-w-md');
+  }
+
+  async function submitEditMutasi(e, noMut) {
+    e.preventDefault();
+    const d = { No_Mutasi: noMut };
+    new FormData(e.target).forEach(function (v, k) { d[k] = k === 'Qty_Mutasi' ? Number(v) : String(v).trim(); });
+    const res = await global.WMSApi.call('mutasi.update', d);
+    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+    global.WMSApp.closeModal();
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(true);
+    renderMutasi();
   }
 
   function setMutasiJenis(j) { _mutasiJenis = j; renderMutasi(); }
@@ -1163,6 +1451,8 @@
     renderPackinglist: renderPackinglist,
     setPlFilter: setPlFilter,
     openAddPackinglistModal: openAddPackinglistModal,
+    downloadPlTemplate: downloadPlTemplate,
+    handlePlUpload: handlePlUpload,
     pickPlMat: pickPlMat,
     updPlRow: updPlRow,
     addPlRow: addPlRow,
@@ -1181,14 +1471,20 @@
     delOutboundItem: delOutboundItem,
     clearOutbound: clearOutbound,
     submitOutbound: submitOutbound,
+    openEditOutboundModal: openEditOutboundModal,
+    submitEditOutbound: submitEditOutbound,
     renderRetur: renderRetur,
     setReturTab: setReturTab,
     fillRetMat: fillRetMat,
     submitRetur: submitRetur,
+    openEditReturModal: openEditReturModal,
+    submitEditRetur: submitEditRetur,
     renderMutasi: renderMutasi,
     setMutasiJenis: setMutasiJenis,
     quickMutasiLot: quickMutasiLot,
     scanMutasiAsal: scanMutasiAsal,
-    submitMutasi: submitMutasi
+    submitMutasi: submitMutasi,
+    openEditMutasiModal: openEditMutasiModal,
+    submitEditMutasi: submitEditMutasi
   };
 })(window);

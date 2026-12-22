@@ -129,8 +129,8 @@
                   <td class="px-3 py-2.5 font-mono-data">${esc(s.No_PO_Internal)}</td>
                   <td class="px-3 py-2.5 font-mono-data text-[11px]">${esc(s.No_Packinglist)}</td>
                   <td class="px-3 py-2.5 font-bold">${esc(s.Brand)}</td>
-                  <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(s.Kode_Barang)}</div><div class="text-[11px] text-on-surface-variant">${esc(s.Deskripsi)}</div></td>
-                  <td class="px-3 py-2.5 whitespace-nowrap">${esc(s.Ukuran)} / <strong>${esc(s.Warna)}</strong></td>
+                  <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(s.Kode_Barang)} ${s.Remark ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold ${s.Remark === 'Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}">${esc(s.Remark)}</span>` : ''}</div><div class="text-[11px] text-on-surface-variant">${esc(s.Deskripsi)}${s.Nama_Mandarin ? ' • ' + esc(s.Nama_Mandarin) : ''}</div></td>
+                  <td class="px-3 py-2.5 whitespace-nowrap">${esc(s.Ukuran)} / <strong>${esc(s.Warna)}</strong>${s.Kemasan ? '<div class="text-[10px] text-slate-500">Kemasan: ' + esc(s.Kemasan) + '</div>' : ''}</td>
                   <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-emerald-700">${num(s.Qty_Saldo)} ${esc(s.Satuan)}</td>
                   ${canPrice ? `<td class="px-3 py-2.5 font-mono-data text-right">${rp(s.Harga_Satuan)}</td>` : ''}
                   <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
@@ -387,73 +387,85 @@
   }
 
   function renderMasterTable(entity, rows) {
+    const isOwner = global.WMSApp.state.user && global.WMSApp.state.user.role === 'Owner';
+    function editBtn(row) {
+      if (!isOwner) return '';
+      return `<button onclick='WMSViewsInv.openMasterFormModal("${entity}",${JSON.stringify(row).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 text-[11px] font-bold inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button>`;
+    }
     if (entity === 'lokator') {
       return `<table class="wms-table w-full text-left text-xs">
-        <thead><tr><th class="px-4 py-3">Kode Lokator</th><th class="px-4 py-3">Zona</th><th class="px-4 py-3">Rak/Baris</th><th class="px-4 py-3">Tipe</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Label Barcode</th></tr></thead>
+        <thead><tr><th class="px-4 py-3">Kode Lokator</th><th class="px-4 py-3">Zona</th><th class="px-4 py-3">Rak/Baris</th><th class="px-4 py-3">Tipe</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Aksi / Barcode</th></tr></thead>
         <tbody>${rows.map(function (r) {
           const pill = r.Tipe_Lokator === 'Reject' || r.Tipe_Lokator === 'Scrap' ? 'bg-red-100 text-red-800' : (r.Tipe_Lokator === 'Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-800');
           return `<tr>
             <td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.Kode_Lokator)}</td>
             <td class="px-4 py-2.5">${esc(r.Nama_Zona)}</td><td class="px-4 py-2.5">${esc(r.Rak_Baris)}</td>
             <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${pill}">${esc(r.Tipe_Lokator)}</span></td>
-            <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">${esc(r.Status)}</span></td>
-            <td class="px-4 py-2.5 text-right"><button onclick='StrukUI.cetakLabelLokator(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-orange-50 text-[11px] font-bold"><span class="material-symbols-outlined text-[15px]">barcode</span> Cetak Rak</button></td>
+            <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.Status === 'Aktif' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${esc(r.Status)}</span></td>
+            <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">${editBtn(r)}<button onclick='StrukUI.cetakLabelLokator(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-orange-50 text-[11px] font-bold"><span class="material-symbols-outlined text-[15px]">barcode</span> Cetak Rak</button></td>
           </tr>`;
         }).join('')}</tbody></table>`;
     }
     if (entity === 'supplier') {
       return `<table class="wms-table w-full text-left text-xs">
-        <thead><tr><th class="px-4 py-3">ID</th><th class="px-4 py-3">Nama Supplier</th><th class="px-4 py-3">Kategori</th><th class="px-4 py-3">Mata Uang</th><th class="px-4 py-3">PIC &amp; Kontak</th><th class="px-4 py-3">Alamat</th></tr></thead>
+        <thead><tr><th class="px-4 py-3">ID</th><th class="px-4 py-3">Nama Supplier</th><th class="px-4 py-3">Kategori</th><th class="px-4 py-3">Mata Uang</th><th class="px-4 py-3">PIC &amp; Kontak</th><th class="px-4 py-3">Alamat</th>${isOwner ? '<th class="px-4 py-3 text-right">Aksi</th>' : ''}</tr></thead>
         <tbody>${rows.map(function (r) {
-          return `<tr><td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.Supplier_ID)}</td><td class="px-4 py-2.5 font-bold">${esc(r.Nama_Supplier)}</td><td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.Kategori === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(r.Kategori)}</span></td><td class="px-4 py-2.5 font-mono-data">${esc(r.Mata_Uang)}</td><td class="px-4 py-2.5">${esc(r.PIC)} • ${esc(r.Kontak)}</td><td class="px-4 py-2.5">${esc(r.Alamat)}</td></tr>`;
+          return `<tr><td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.Supplier_ID)}</td><td class="px-4 py-2.5 font-bold">${esc(r.Nama_Supplier)}</td><td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.Kategori === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(r.Kategori)}</span></td><td class="px-4 py-2.5 font-mono-data">${esc(r.Mata_Uang)}</td><td class="px-4 py-2.5">${esc(r.PIC)} • ${esc(r.Kontak)}</td><td class="px-4 py-2.5">${esc(r.Alamat)}</td>${isOwner ? '<td class="px-4 py-2.5 text-right">' + editBtn(r) + '</td>' : ''}</tr>`;
         }).join('')}</tbody></table>`;
     }
     if (entity === 'po') {
       return `<table class="wms-table w-full text-left text-xs">
-        <thead><tr><th class="px-4 py-3">No. PO Internal</th><th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Brand</th><th class="px-4 py-3">Style / Keterangan</th><th class="px-4 py-3">Status</th></tr></thead>
+        <thead><tr><th class="px-4 py-3">No. PO Internal</th><th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Brand</th><th class="px-4 py-3">Style / Keterangan</th><th class="px-4 py-3">Status</th>${isOwner ? '<th class="px-4 py-3 text-right">Aksi</th>' : ''}</tr></thead>
         <tbody>${rows.map(function (r) {
-          return `<tr><td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.No_PO_Internal)}</td><td class="px-4 py-2.5 font-mono-data">${esc(String(r.Tanggal_PO || '').slice(0, 10))}</td><td class="px-4 py-2.5 font-bold">${esc(r.Brand)}</td><td class="px-4 py-2.5">${esc(r.Customer_Style)} — ${esc(r.Keterangan)}</td><td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">${esc(r.Status)}</span></td></tr>`;
+          return `<tr><td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.No_PO_Internal)}</td><td class="px-4 py-2.5 font-mono-data">${esc(String(r.Tanggal_PO || '').slice(0, 10))}</td><td class="px-4 py-2.5 font-bold">${esc(r.Brand)}</td><td class="px-4 py-2.5">${esc(r.Customer_Style)} — ${esc(r.Keterangan)}</td><td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">${esc(r.Status)}</span></td>${isOwner ? '<td class="px-4 py-2.5 text-right">' + editBtn(r) + '</td>' : ''}</tr>`;
         }).join('')}</tbody></table>`;
     }
     if (entity === 'material') {
       return `<table class="wms-table w-full text-left text-xs">
-        <thead><tr><th class="px-4 py-3">Kode Barang</th><th class="px-4 py-3">Brand</th><th class="px-4 py-3">Deskripsi</th><th class="px-4 py-3">Ukuran</th><th class="px-4 py-3">Warna</th><th class="px-4 py-3">Satuan</th></tr></thead>
+        <thead><tr><th class="px-4 py-3">Kode Barang</th><th class="px-4 py-3">Brand</th><th class="px-4 py-3">Deskripsi</th><th class="px-4 py-3">Ukuran</th><th class="px-4 py-3">Warna</th><th class="px-4 py-3">Satuan</th>${isOwner ? '<th class="px-4 py-3 text-right">Aksi</th>' : ''}</tr></thead>
         <tbody>${rows.map(function (r) {
-          return `<tr><td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.Kode_Barang)}</td><td class="px-4 py-2.5 font-bold">${esc(r.Brand)}</td><td class="px-4 py-2.5">${esc(r.Deskripsi)}</td><td class="px-4 py-2.5">${esc(r.Ukuran)}</td><td class="px-4 py-2.5">${esc(r.Warna)}</td><td class="px-4 py-2.5 font-mono-data">${esc(r.Satuan)}</td></tr>`;
+          return `<tr><td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.Kode_Barang)}</td><td class="px-4 py-2.5 font-bold">${esc(r.Brand)}</td><td class="px-4 py-2.5">${esc(r.Deskripsi)}</td><td class="px-4 py-2.5">${esc(r.Ukuran)}</td><td class="px-4 py-2.5">${esc(r.Warna)}</td><td class="px-4 py-2.5 font-mono-data">${esc(r.Satuan)}</td>${isOwner ? '<td class="px-4 py-2.5 text-right">' + editBtn(r) + '</td>' : ''}</tr>`;
         }).join('')}</tbody></table>`;
     }
     return `<table class="wms-table w-full text-left text-xs">
-      <thead><tr><th class="px-4 py-3">Kode Line</th><th class="px-4 py-3">Nama Unit Produksi</th><th class="px-4 py-3">Kategori</th><th class="px-4 py-3">Status</th></tr></thead>
+      <thead><tr><th class="px-4 py-3">Kode Line</th><th class="px-4 py-3">Nama Unit Produksi</th><th class="px-4 py-3">Kategori</th><th class="px-4 py-3">Status</th>${isOwner ? '<th class="px-4 py-3 text-right">Aksi</th>' : ''}</tr></thead>
       <tbody>${rows.map(function (r) {
-        return `<tr><td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.Kode_Line)}</td><td class="px-4 py-2.5 font-bold">${esc(r.Nama_Line)}</td><td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">${esc(r.Kategori_Unit)}</span></td><td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">${esc(r.Status)}</span></td></tr>`;
+        return `<tr><td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.Kode_Line)}</td><td class="px-4 py-2.5 font-bold">${esc(r.Nama_Line)}</td><td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">${esc(r.Kategori_Unit)}</span></td><td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.Status === 'Aktif' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${esc(r.Status)}</span></td>${isOwner ? '<td class="px-4 py-2.5 text-right">' + editBtn(r) + '</td>' : ''}</tr>`;
       }).join('')}</tbody></table>`;
   }
 
   function setMasterTab(t) { _masterTab = t; renderMaster(); }
 
-  function openMasterFormModal(entity) {
+  function openMasterFormModal(entity, existing) {
+    const isEdit = !!existing;
+    const keyMap = { lokator: 'Kode_Lokator', supplier: 'Supplier_ID', po: 'No_PO_Internal', material: 'Kode_Barang', produksi: 'Kode_Line' };
+    const pk = keyMap[entity];
     const fieldsMap = {
       lokator: [
         { k: 'Kode_Lokator', l: 'Kode Lokator *', req: true, ph: 'R-A01-03 / LOC-SCRAP-2' },
         { k: 'Nama_Zona', l: 'Nama Zona', ph: 'Zona A' },
         { k: 'Rak_Baris', l: 'Rak / Baris', ph: 'Rak A Baris 03' },
         { k: 'Tipe_Lokator', l: 'Tipe Lokator', opts: ['Reguler', 'Scrap', 'Reject', 'Allowance'] },
-        { k: 'Kapasitas_Catatan', l: 'Catatan', ph: 'Keterangan lokator' }
+        { k: 'Kapasitas_Catatan', l: 'Catatan', ph: 'Keterangan lokator' },
+        { k: 'Status', l: 'Status', opts: ['Aktif', 'Nonaktif'] }
       ],
       supplier: [
+        ...(isEdit ? [{ k: 'Supplier_ID', l: 'Supplier ID', req: true }] : []),
         { k: 'Nama_Supplier', l: 'Nama Supplier *', req: true },
         { k: 'Kategori', l: 'Kategori', opts: ['Lokal', 'Import'] },
         { k: 'Mata_Uang', l: 'Mata Uang Default', opts: ['IDR', 'USD', 'RMB'] },
         { k: 'PIC', l: 'Nama PIC' },
         { k: 'Kontak', l: 'No. HP / WA' },
-        { k: 'Alamat', l: 'Alamat' }
+        { k: 'Alamat', l: 'Alamat' },
+        { k: 'Status', l: 'Status', opts: ['Aktif', 'Nonaktif'] }
       ],
       po: [
         { k: 'No_PO_Internal', l: 'No. PO Internal *', req: true, ph: 'PO-INT-2026-...' },
         { k: 'Tanggal_PO', l: 'Tanggal PO', type: 'date', def: new Date().toISOString().slice(0, 10) },
         { k: 'Brand', l: 'Brand *', req: true },
         { k: 'Customer_Style', l: 'Style / Artikel' },
-        { k: 'Keterangan', l: 'Keterangan' }
+        { k: 'Keterangan', l: 'Keterangan' },
+        { k: 'Status', l: 'Status', opts: ['Open', 'Closed'] }
       ],
       material: [
         { k: 'Kode_Barang', l: 'Kode Barang *', req: true, ph: 'MAT-...' },
@@ -461,30 +473,35 @@
         { k: 'Deskripsi', l: 'Deskripsi Material *', req: true },
         { k: 'Ukuran', l: 'Ukuran', ph: '137 CM / 25 KG' },
         { k: 'Warna', l: 'Warna', ph: 'Jet Black' },
-        { k: 'Satuan', l: 'Satuan', def: 'PCS' }
+        { k: 'Satuan', l: 'Satuan', def: 'PCS' },
+        { k: 'Status', l: 'Status', opts: ['Aktif', 'Nonaktif'] }
       ],
       produksi: [
         { k: 'Kode_Line', l: 'Kode Line *', req: true },
         { k: 'Nama_Line', l: 'Nama Unit Produksi *', req: true },
-        { k: 'Kategori_Unit', l: 'Kategori', opts: ['Sewing', 'Perakitan', 'Mixing'] }
+        { k: 'Kategori_Unit', l: 'Kategori', opts: ['Sewing', 'Perakitan', 'Mixing'] },
+        { k: 'Status', l: 'Status', opts: ['Aktif', 'Nonaktif'] }
       ]
     };
     const fields = fieldsMap[entity] || [];
     global.WMSApp.openModal(`
       <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between">
-        <h3 class="font-bold text-sm">Tambah / Edit Master ${esc(entity.toUpperCase())}</h3>
+        <h3 class="font-bold text-sm">${isEdit ? 'Edit Master (Owner)' : 'Tambah Master'} ${esc(entity.toUpperCase())}</h3>
         <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form onsubmit="WMSViewsInv.submitMaster(event,'${entity}')" class="p-5 space-y-3 overflow-y-auto">
         ${fields.map(function (f) {
+          const curVal = existing && existing[f.k] !== undefined ? String(existing[f.k]) : (f.def || '');
+          const cleanVal = f.type === 'date' ? curVal.slice(0, 10) : curVal;
+          const isLockedPk = isEdit && f.k === pk;
           if (f.opts) {
-            return `<div><label class="block text-xs font-bold mb-1">${f.l}</label><select name="${f.k}" class="w-full h-10 rounded-lg border-border-structural text-xs">${f.opts.map(function (o) { return '<option value="' + o + '">' + o + '</option>'; }).join('')}</select></div>`;
+            return `<div><label class="block text-xs font-bold mb-1">${f.l}</label><select name="${f.k}" class="w-full h-10 rounded-lg border-border-structural text-xs">${f.opts.map(function (o) { return '<option value="' + o + '" ' + (cleanVal === o ? 'selected' : '') + '>' + o + '</option>'; }).join('')}</select></div>`;
           }
-          return `<div><label class="block text-xs font-bold mb-1">${f.l}</label><input name="${f.k}" type="${f.type || 'text'}" ${f.req ? 'required' : ''} value="${f.def || ''}" placeholder="${f.ph || ''}" class="w-full h-10 rounded-lg border-border-structural text-xs" /></div>`;
+          return `<div><label class="block text-xs font-bold mb-1">${f.l}${isLockedPk ? ' <span class="text-[10px] text-slate-400">(Kunci Utama)</span>' : ''}</label><input name="${f.k}" type="${f.type || 'text'}" ${f.req ? 'required' : ''} ${isLockedPk ? 'readonly' : ''} value="${esc(cleanVal)}" placeholder="${f.ph || ''}" class="w-full h-10 rounded-lg border-border-structural text-xs ${isLockedPk ? 'bg-slate-100 font-mono-data font-bold text-slate-600' : ''}" /></div>`;
         }).join('')}
         <div class="flex justify-end gap-2 pt-3">
           <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Batal</button>
-          <button type="submit" class="h-10 px-5 rounded-lg bg-secondary-container text-white font-bold text-xs">Simpan Master</button>
+          <button type="submit" class="h-10 px-5 rounded-lg bg-secondary-container text-white font-bold text-xs">${isEdit ? 'Simpan Perubahan' : 'Simpan Master'}</button>
         </div>
       </form>`, 'max-w-lg');
   }

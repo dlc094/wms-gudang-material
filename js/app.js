@@ -11,19 +11,23 @@
   'use strict';
 
   const MENU_CONFIG = [
-    { group: 'OPERASIONAL', id: 'dashboard', label: 'Dashboard', icon: 'dashboard', sub: 'Ringkasan stok real-time, tren masuk-keluar & 11 unit produksi' },
-    { group: 'OPERASIONAL', id: 'scan', label: 'Scan Barcode / QR', icon: 'qr_code_scanner', sub: 'Cek stok instan via kamera HP atau USB/Bluetooth Barcode Scanner' },
-    { group: 'OPERASIONAL', id: 'packinglist', label: 'Packinglist & Masuk', icon: 'inventory', sub: 'Input Packinglist Lokal/Import + Harga & Validasi Bongkar Lokator', badgeKey: 'pendingPl' },
-    { group: 'OPERASIONAL', id: 'outbound', label: 'Barang Keluar', icon: 'local_shipping', sub: 'Pengeluaran material ke 11 unit produksi + Peminta & Penyiap' },
-    { group: 'OPERASIONAL', id: 'retur', label: 'Retur Produksi', icon: 'assignment_return', sub: 'Pencatatan pengembalian material dari produksi ke gudang' },
-    { group: 'OPERASIONAL', id: 'mutasi', label: 'Pindah Lokator / Rijek', icon: 'swap_horiz', sub: 'Mutasi rak reguler, Lokator Scrap, Reject & Allowance' },
-    { group: 'INVENTORI & AUDIT', id: 'stok', label: 'Stok Real-Time', icon: 'layers', sub: 'Eksplorasi stok per 6 atribut pemisah + Cetak Barcode Lot' },
-    { group: 'INVENTORI & AUDIT', id: 'sto', label: 'Stock Opname (STO)', icon: 'fact_check', sub: 'Hitung fisik stok & persetujuan penyesuaian Manager/Owner', badgeKey: 'pendingSto' },
-    { group: 'INVENTORI & AUDIT', id: 'reports', label: 'Pusat Laporan (Doc Engine)', icon: 'description', sub: 'Cetak PDF resmi ber-QR HMAC & Ekspor Excel/CSV' },
-    { group: 'MASTER & SISTEM', id: 'master', label: 'Master Data', icon: 'database', sub: 'Kelola Lokator, Supplier, PO Internal, Material & 11 Line Produksi' },
-    { group: 'MASTER & SISTEM', id: 'import', label: 'Import & Migrasi Data', icon: 'upload_file', sub: 'Import Saldo Awal lokator eksisting (Excel/CSV) & Migrasi Database' },
-    { group: 'MASTER & SISTEM', id: 'owner', label: 'User & Keamanan', icon: 'admin_panel_settings', sub: 'Manajemen Akun, Audit Log & Script Properties (Khusus Owner)', roles: ['Owner'] }
+    { group: 'grp_ops', id: 'dashboard', labelKey: 'nav_dashboard', icon: 'dashboard', subKey: 'sub_dashboard' },
+    { group: 'grp_ops', id: 'scan', labelKey: 'nav_scan', icon: 'qr_code_scanner', subKey: 'sub_scan' },
+    { group: 'grp_ops', id: 'packinglist', labelKey: 'nav_packinglist', icon: 'inventory', subKey: 'sub_packinglist', badgeKey: 'pendingPl' },
+    { group: 'grp_ops', id: 'outbound', labelKey: 'nav_outbound', icon: 'local_shipping', subKey: 'sub_outbound' },
+    { group: 'grp_ops', id: 'retur', labelKey: 'nav_retur', icon: 'assignment_return', subKey: 'sub_retur' },
+    { group: 'grp_ops', id: 'mutasi', labelKey: 'nav_mutasi', icon: 'swap_horiz', subKey: 'sub_mutasi' },
+    { group: 'grp_inv', id: 'stok', labelKey: 'nav_stok', icon: 'layers', subKey: 'sub_stok' },
+    { group: 'grp_inv', id: 'sto', labelKey: 'nav_sto', icon: 'fact_check', subKey: 'sub_sto', badgeKey: 'pendingSto' },
+    { group: 'grp_inv', id: 'reports', labelKey: 'nav_reports', icon: 'description', subKey: 'sub_reports' },
+    { group: 'grp_sys', id: 'master', labelKey: 'nav_master', icon: 'database', subKey: 'sub_master' },
+    { group: 'grp_sys', id: 'import', labelKey: 'nav_import', icon: 'upload_file', subKey: 'sub_import' },
+    { group: 'grp_sys', id: 'owner', labelKey: 'nav_owner', icon: 'admin_panel_settings', subKey: 'sub_owner', roles: ['Owner'] }
   ];
+
+  function tr(k, fb) {
+    return global.WMSI18n ? global.WMSI18n.t(k, fb) : (fb || k);
+  }
 
   const state = {
     user: null,
@@ -85,14 +89,21 @@
       pendingSto: (state.sto.headers || []).filter(function (h) { return h.Status_Approval === 'Menunggu Approval'; }).length
     };
 
+    const langSel = document.getElementById('langSwitcher');
+    if (langSel && global.WMSI18n) langSel.value = global.WMSI18n.getLang();
+    const lblRef = document.getElementById('lblBtnRefresh');
+    if (lblRef) lblRef.textContent = tr('btn_refresh', 'Refresh');
+    const lblScan = document.getElementById('lblBtnQuickScan');
+    if (lblScan) lblScan.textContent = tr('btn_quick_scan', 'Scan Cepat');
+
     const menus = getVisibleMenus();
-    const groups = ['OPERASIONAL', 'INVENTORI & AUDIT', 'MASTER & SISTEM'];
+    const groups = ['grp_ops', 'grp_inv', 'grp_sys'];
     document.getElementById('sidebarNav').innerHTML = groups.map(function (g) {
       const items = menus.filter(function (m) { return m.group === g; });
       if (!items.length) return '';
       return `
         <div>
-          <div class="px-3 mb-1.5 text-[10px] font-bold tracking-widest text-slate-500">${g}</div>
+          <div class="px-3 mb-1.5 text-[10px] font-bold tracking-widest text-slate-500">${tr(g)}</div>
           <ul class="space-y-1">
             ${items.map(function (m) {
               const act = state.currentRoute === m.id;
@@ -102,7 +113,7 @@
                   <button onclick="WMSApp.go('${m.id}')" class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg font-semibold transition-all ${act ? 'bg-secondary-container/20 border-l-4 border-secondary-container text-white' : 'text-slate-300 hover:bg-inverse-surface hover:text-white'}">
                     <span class="flex items-center gap-2.5 truncate">
                       <span class="material-symbols-outlined text-[19px] ${act ? 'text-secondary-container' : ''}">${m.icon}</span>
-                      <span class="truncate">${m.label}</span>
+                      <span class="truncate">${tr(m.labelKey)}</span>
                     </span>
                     ${bVal > 0 ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-data font-bold bg-secondary-container text-white">${bVal}</span>` : ''}
                   </button>
@@ -112,11 +123,15 @@
         </div>`;
     }).join('');
 
-    // Sinkronisasi Mobile Bottom Nav Active State
+    // Sinkronisasi Mobile Bottom Nav Active State & Bahasa
+    const mLabels = { dashboard: tr('mnav_home'), packinglist: tr('mnav_in'), outbound: tr('mnav_out') };
     document.querySelectorAll('.mnav-btn').forEach(function (btn) {
-      const act = btn.getAttribute('data-mnav') === state.currentRoute;
+      const key = btn.getAttribute('data-mnav');
+      const act = key === state.currentRoute;
       btn.classList.toggle('text-secondary-container', act);
       btn.classList.toggle('text-on-primary-container', !act);
+      const sp = btn.querySelector('span:last-child');
+      if (sp && mLabels[key]) sp.textContent = mLabels[key];
     });
 
     // Mobile Drawer Grid
@@ -124,7 +139,7 @@
       return `
         <button onclick="WMSApp.toggleMobileDrawer(false);WMSApp.go('${m.id}')" class="p-3 rounded-xl border border-border-table bg-slate-50 active:bg-orange-50 flex flex-col items-center text-center gap-1.5">
           <span class="material-symbols-outlined text-[22px] text-primary-container">${m.icon}</span>
-          <span class="text-[11px] font-bold text-on-surface leading-tight">${m.label}</span>
+          <span class="text-[11px] font-bold text-on-surface leading-tight">${tr(m.labelKey)}</span>
         </button>`;
     }).join('');
   }
@@ -135,8 +150,8 @@
     }
     state.currentRoute = route;
     const meta = MENU_CONFIG.find(function (m) { return m.id === route; }) || MENU_CONFIG[0];
-    document.getElementById('pageTitle').textContent = meta.label;
-    document.getElementById('pageSubtitle').textContent = meta.sub;
+    document.getElementById('pageTitle').textContent = tr(meta.labelKey);
+    document.getElementById('pageSubtitle').textContent = tr(meta.subKey);
     renderChrome();
 
     // Render 0ms langsung dari state memori!
@@ -334,6 +349,15 @@
     }
   });
 
+  function onLanguageChanged(lang) {
+    renderChrome();
+    if (state.user) {
+      go(state.currentRoute);
+      const names = { id: 'Bahasa Indonesia', en: 'English', zh: '中文 (Mandarin)' };
+      toast(tr('lang_label') + ': ' + (names[lang] || lang), 'info');
+    }
+  }
+
   global.WMSApp = {
     state: state,
     go: go,
@@ -342,6 +366,7 @@
     logout: logout,
     quickDemoLogin: quickDemoLogin,
     onSessionExpired: onSessionExpired,
+    onLanguageChanged: onLanguageChanged,
     openModal: openModal,
     closeModal: closeModal,
     toggleMobileDrawer: toggleMobileDrawer,
