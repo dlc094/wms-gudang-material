@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html class="light" lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#131b2e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>WMS GUDANG MATERIAL — Warehouse Inventory & Material Control</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS dengan Token Desain Stitch (Industrial Utility) -->
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'primary-container': '#131b2e',
+            'tertiary-container': '#111c2d',
+            'inverse-surface': '#233144',
+            'on-primary': '#ffffff',
+            'on-primary-container': '#94a3b8',
+            'secondary-container': '#fd651e',
+            'safety-orange': '#ea580c',
+            'safety-orange-hover': '#c2410c',
+            'warehouse-bg': '#F1F5F9',
+            'surface-white': '#FFFFFF',
+            'on-surface': '#0d1c2e',
+            'on-surface-variant': '#475569',
+            'border-structural': '#CBD5E1',
+            'border-table': '#E2E8F0',
+            'semantic-emerald': '#059669',
+            'semantic-amber': '#D97706',
+            'semantic-crimson': '#DC2626',
+            'semantic-steel-blue': '#0284C7'
+          },
+          fontFamily: {
+            sans: ['Plus Jakarta Sans', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- Library Pihak Ketiga (Ringan & Defer) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
+</head>
+<body class="bg-warehouse-bg text-on-surface antialiased selection:bg-secondary-container selection:text-white">
+
+  <!-- ===================== HALAMAN LOGIN ===================== -->
+  <div id="loginScreen" class="hidden min-h-screen bg-primary-container industrial-grid-bg flex flex-col items-center justify-center p-4">
+    <main class="w-full max-w-[420px] flex flex-col items-center">
+      <header class="flex flex-col items-center text-center mb-6">
+        <div class="w-14 h-14 rounded-xl bg-tertiary-container border border-inverse-surface flex items-center justify-center mb-3 shadow-lg">
+          <span class="material-symbols-outlined text-secondary-container text-[32px]" style="font-variation-settings:'FILL' 1;">warehouse</span>
+        </div>
+        <h1 class="text-[22px] font-bold text-white tracking-tight">WMS GUDANG MATERIAL</h1>
+        <p class="text-xs text-on-primary-container mt-1">Warehouse Inventory &amp; Material Control System</p>
+      </header>
+
+      <section class="w-full bg-white rounded-xl border border-border-structural shadow-[0_12px_32px_rgba(15,23,42,0.28)] overflow-hidden">
+        <div class="p-6 sm:p-7">
+          <div class="mb-5">
+            <h2 class="text-lg font-bold text-on-surface">Autentikasi Operator</h2>
+            <p class="text-xs text-on-surface-variant mt-0.5">Masuk sesuai peran Anda (Admin / Manager / Owner).</p>
+          </div>
+
+          <div id="demoLoginHint" class="hidden mb-4 p-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900">
+            <div class="font-bold flex items-center gap-1.5 mb-1">
+              <span class="material-symbols-outlined text-[16px] text-semantic-amber">bolt</span>
+              Mode Preview Lokal Aktif
+            </div>
+            <div>Klik cepat untuk uji peran:
+              <button type="button" onclick="WMSApp.quickDemoLogin('owner')" class="underline font-bold mr-2">Owner</button>
+              <button type="button" onclick="WMSApp.quickDemoLogin('manager')" class="underline font-bold mr-2">Manager</button>
+              <button type="button" onclick="WMSApp.quickDemoLogin('admin')" class="underline font-bold">Admin</button>
+            </div>
+          </div>
+
+          <div id="loginError" class="hidden mb-4 p-3 rounded-lg bg-red-50 border-l-4 border-semantic-crimson text-xs text-red-800 font-medium"></div>
+
+          <form id="loginForm" class="space-y-4">
+            <div>
+              <label for="loginUsername" class="block text-xs font-semibold text-on-surface mb-1.5">Username / Email</label>
+              <div class="relative">
+                <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[20px]">person</span>
+                <input id="loginUsername" type="text" required autocomplete="username" placeholder="owner / manager / admin" class="w-full h-11 pl-10 pr-3 rounded-lg border border-border-structural text-sm text-on-surface" />
+              </div>
+            </div>
+
+            <div>
+              <label for="loginPassword" class="block text-xs font-semibold text-on-surface mb-1.5">PIN / Password</label>
+              <div class="relative">
+                <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[20px]">lock</span>
+                <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••" class="w-full h-11 pl-10 pr-11 rounded-lg border border-border-structural font-mono-data text-sm text-on-surface" />
+                <button type="button" id="btnTogglePass" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-on-surface">
+                  <span class="material-symbols-outlined text-[20px]">visibility</span>
+                </button>
+              </div>
+            </div>
+
+            <button id="btnLoginSubmit" type="submit" class="w-full h-12 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-sm tracking-wide transition-colors flex items-center justify-center gap-2">
+              <span class="material-symbols-outlined text-[20px]">login</span>
+              <span>MASUK KE SISTEM</span>
+            </button>
+          </form>
+        </div>
+
+        <div class="px-6 py-3 bg-slate-50 border-t border-border-table flex items-center justify-between text-[11px] text-on-surface-variant">
+          <span>Hak Akses Resmi:</span>
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-semibold">Admin</span>
+            <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Manager</span>
+            <span class="px-2 py-0.5 rounded-full bg-primary-container text-white font-semibold">Owner</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================== APLIKASI UTAMA (SPA SHELL) ===================== -->
+  <div id="appShell" class="hidden min-h-screen flex flex-col lg:flex-row">
+
+    <!-- DESKTOP LEFT SIDEBAR (Fixed 240px Industrial Navy) -->
+    <aside id="desktopSidebar" class="hidden lg:flex fixed left-0 top-0 h-full w-60 bg-primary-container border-r border-inverse-surface flex-col justify-between z-40">
+      <div class="flex flex-col overflow-y-auto no-scrollbar">
+        <!-- Brand -->
+        <div class="px-4 py-5 border-b border-inverse-surface flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg bg-secondary-container flex items-center justify-center text-white shrink-0">
+            <span class="material-symbols-outlined text-[20px]">warehouse</span>
+          </div>
+          <div class="min-w-0">
+            <div class="text-sm font-bold text-white tracking-tight leading-none truncate">WMS GUDANG</div>
+            <div class="text-[10px] font-bold text-orange-200 tracking-widest mt-1">MATERIAL CONTROL</div>
+          </div>
+        </div>
+
+        <!-- Menu Navigasi Desktop -->
+        <nav id="sidebarNav" class="px-2.5 py-4 space-y-5 text-xs"></nav>
+      </div>
+
+      <!-- Footer User & Logout -->
+      <div class="p-3 border-t border-inverse-surface bg-tertiary-container">
+        <div class="flex items-center gap-2.5 px-2 py-1.5 mb-2">
+          <div id="sideUserAvatar" class="w-8 h-8 rounded-full bg-secondary-container text-white font-bold text-xs flex items-center justify-center shrink-0">OW</div>
+          <div class="min-w-0 flex-1">
+            <div id="sideUserName" class="text-xs font-bold text-white truncate">-</div>
+            <div id="sideUserRole" class="text-[10px] font-semibold text-orange-300 uppercase">-</div>
+          </div>
+        </div>
+        <button onclick="WMSApp.logout()" class="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold text-red-300 hover:bg-red-500/20 hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[18px]">logout</span>
+          <span>Keluar Akun</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT WRAPPER -->
+    <div class="flex-1 lg:pl-60 flex flex-col min-h-screen pb-20 lg:pb-6">
+
+      <!-- STICKY TOP HEADER BAR (Desktop & Mobile) -->
+      <header class="sticky top-0 z-30 h-14 lg:h-16 bg-primary-container lg:bg-white text-white lg:text-on-surface border-b border-inverse-surface lg:border-border-structural px-4 lg:px-6 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="material-symbols-outlined text-secondary-container lg:hidden">warehouse</span>
+          <div class="min-w-0">
+            <h1 id="pageTitle" class="text-sm lg:text-lg font-bold truncate">Dashboard Operasional</h1>
+            <p id="pageSubtitle" class="hidden lg:block text-[11px] text-on-surface-variant truncate">Pantau stok real-time, penerimaan packinglist, dan pergerakan 11 line produksi</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Indikator Mode Demo / Sync -->
+          <span id="demoTopBadge" class="hidden px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">DEMO LOKAL</span>
+          <button id="btnSyncNow" onclick="WMSApp.refreshData(true)" title="Sinkronisasi data sekarang" class="h-9 px-2.5 rounded-lg border border-slate-600 lg:border-border-structural text-white lg:text-on-surface hover:bg-inverse-surface lg:hover:bg-slate-100 flex items-center gap-1.5 text-xs font-semibold">
+            <span id="syncIcon" class="material-symbols-outlined text-[18px]">sync</span>
+            <span class="hidden sm:inline">Refresh</span>
+          </button>
+          <button onclick="WMSApp.go('scan')" class="hidden lg:flex h-9 px-3.5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white items-center gap-1.5 text-xs font-bold">
+            <span class="material-symbols-outlined text-[18px]">qr_code_scanner</span>
+            <span>Scan Cepat</span>
+          </button>
+          <span id="mobileRolePill" class="lg:hidden px-2.5 py-1 rounded-full bg-secondary-container text-white text-[10px] font-bold uppercase">ADMIN</span>
+        </div>
+      </header>
+
+      <!-- MAIN DYNAMIC VIEW CONTAINER (0ms Instant Switch) -->
+      <main id="mainContent" class="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto"></main>
+    </div>
+
+    <!-- MOBILE FIXED BOTTOM NAVIGATION BAR (5 Slot + Elevated SCAN Center FAB) -->
+    <nav id="mobileBottomNav" class="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-primary-container border-t border-inverse-surface grid grid-cols-5 items-center px-1">
+      <button onclick="WMSApp.go('dashboard')" data-mnav="dashboard" class="mnav-btn flex flex-col items-center justify-center gap-0.5 text-on-primary-container py-1">
+        <span class="material-symbols-outlined text-[22px]">dashboard</span>
+        <span class="text-[10px] font-semibold">Home</span>
+      </button>
+      <button onclick="WMSApp.go('packinglist')" data-mnav="packinglist" class="mnav-btn flex flex-col items-center justify-center gap-0.5 text-on-primary-container py-1 relative">
+        <span class="material-symbols-outlined text-[22px]">inventory</span>
+        <span class="text-[10px] font-semibold">Masuk</span>
+      </button>
+      <div class="flex flex-col items-center justify-center -mt-6">
+        <button onclick="WMSApp.go('scan')" class="w-14 h-14 rounded-full bg-secondary-container hover:bg-safety-orange-hover text-white border-4 border-primary-container shadow-[0_4px_16px_rgba(253,101,30,0.45)] flex items-center justify-center active:scale-95 transition-transform" aria-label="Scan Barcode/QR">
+          <span class="material-symbols-outlined text-[28px]">qr_code_scanner</span>
+        </button>
+        <span class="text-[10px] font-bold text-orange-300 mt-0.5">SCAN</span>
+      </div>
+      <button onclick="WMSApp.go('outbound')" data-mnav="outbound" class="mnav-btn flex flex-col items-center justify-center gap-0.5 text-on-primary-container py-1">
+        <span class="material-symbols-outlined text-[22px]">local_shipping</span>
+        <span class="text-[10px] font-semibold">Keluar</span>
+      </button>
+      <button onclick="WMSApp.toggleMobileDrawer(true)" class="flex flex-col items-center justify-center gap-0.5 text-on-primary-container py-1">
+        <span class="material-symbols-outlined text-[22px]">apps</span>
+        <span class="text-[10px] font-semibold">Lainnya</span>
+      </button>
+    </nav>
+
+    <!-- MOBILE SLIDE-UP DRAWER ("Lainnya") -->
+    <div id="mobileDrawer" class="hidden fixed inset-0 z-50 lg:hidden">
+      <div class="absolute inset-0 bg-slate-900/70" onclick="WMSApp.toggleMobileDrawer(false)"></div>
+      <div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl max-h-[82vh] overflow-y-auto p-5 pb-8">
+        <div class="flex items-center justify-between mb-4 pb-3 border-b border-border-table">
+          <div>
+            <div id="drawerUserName" class="font-bold text-sm text-on-surface">-</div>
+            <div id="drawerUserRole" class="text-xs font-semibold text-secondary-container uppercase">-</div>
+          </div>
+          <button onclick="WMSApp.toggleMobileDrawer(false)" class="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+        <div id="mobileDrawerGrid" class="grid grid-cols-3 gap-2.5 mb-5"></div>
+        <button onclick="WMSApp.logout()" class="w-full h-11 rounded-lg bg-red-50 border border-red-200 text-semantic-crimson font-bold text-xs flex items-center justify-center gap-2">
+          <span class="material-symbols-outlined text-[18px]">logout</span>
+          <span>Keluar Akun</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL GLOBAL & TOAST ===================== -->
+  <div id="modalRoot" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+    <div class="absolute inset-0 bg-slate-900/70" onclick="WMSApp.closeModal()"></div>
+    <div id="modalDialog" class="relative z-10 w-full max-w-2xl bg-white rounded-xl border border-border-structural shadow-2xl max-h-[92vh] flex flex-col overflow-hidden"></div>
+  </div>
+
+  <div id="toastContainer" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- AREA CETAK TERSEMBUNYI (A4 PDF & Thermal 58/80mm) -->
+  <div id="printArea" class="hidden"></div>
+
+  <!-- ===================== MODUL JAVASCRIPT FRONTEND ===================== -->
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/struk-engine.js"></script>
+  <script src="js/struk-printer.js"></script>
+  <script src="js/struk-ui.js"></script>
+  <script src="js/doc-engine-ui.js"></script>
+  <script src="js/scanner.js"></script>
+  <script src="js/importer.js"></script>
+  <script src="js/views-ops.js"></script>
+  <script src="js/views-inv.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
