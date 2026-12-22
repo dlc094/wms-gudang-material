@@ -390,7 +390,7 @@
           Nama_Mandarin: d.Nama_Mandarin || '',
           Ukuran: d.Ukuran || '-',
           Warna: d.Warna || '-',
-          Kemasan: d.Kemasan || 'Roll',
+          Kemasan: d.Kemasan !== undefined && d.Kemasan !== '' ? Number(d.Kemasan) : 0,
           Satuan: d.Satuan || 'YARD',
           Qty_Packinglist: Number(d.Qty_Packinglist || 0),
           Harga_Satuan: Number(d.Harga_Satuan || 0),
@@ -406,7 +406,7 @@
         Nama_Mandarin: '',
         Ukuran: m0.Ukuran || '-',
         Warna: m0.Warna || '-',
-        Kemasan: 'Roll',
+        Kemasan: 1,
         Satuan: m0.Satuan || 'YARD',
         Qty_Packinglist: 100,
         Harga_Satuan: 25000,
@@ -527,7 +527,7 @@
         Nama_Mandarin: '哑光合成革 1.2mm',
         Ukuran: '137 CM',
         Warna: 'Jet Black',
-        Kemasan: 'Roll',
+        Jumlah_Kemasan: 20,
         Satuan: 'YARD',
         Qty_Packinglist: 400,
         Harga_Satuan: 42500,
@@ -540,7 +540,7 @@
         Nama_Mandarin: '尼龙邦迪线 210D/3',
         Ukuran: '3000M',
         Warna: 'Safety Orange',
-        Kemasan: 'Karton',
+        Jumlah_Kemasan: 10,
         Satuan: 'CONE',
         Qty_Packinglist: 50,
         Harga_Satuan: 33500,
@@ -576,7 +576,7 @@
             Nama_Mandarin: String(r.Nama_Mandarin || r['Nama Mandarin'] || '').trim(),
             Ukuran: String(r.Ukuran || '-').trim(),
             Warna: String(r.Warna || '-').trim(),
-            Kemasan: String(r.Kemasan || 'Roll').trim(),
+            Kemasan: Number(r.Jumlah_Kemasan !== undefined && r.Jumlah_Kemasan !== '' ? r.Jumlah_Kemasan : (r['Jumlah Kemasan'] !== undefined && r['Jumlah Kemasan'] !== '' ? r['Jumlah Kemasan'] : (r.Kemasan || 0))),
             Satuan: String(r.Satuan || 'PCS').trim(),
             Qty_Packinglist: Number(r.Qty_Packinglist || r.Qty || 0),
             Harga_Satuan: Number(r.Harga_Satuan || r.Harga || 0),
@@ -651,7 +651,7 @@
             </div>
             <div class="sm:col-span-2">
               <label class="text-[10px] font-bold text-slate-500">${tr('lbl_packaging')}</label>
-              <input list="kemasanDatalist" value="${esc(it.Kemasan || '')}" oninput="WMSViewsOps.updPlRow(${idx},'Kemasan',this.value)" placeholder="Roll / Karton..." class="w-full h-9 rounded border-border-structural text-xs" />
+              <input type="number" min="0" step="any" value="${it.Kemasan !== undefined && it.Kemasan !== '' ? esc(it.Kemasan) : 0}" oninput="WMSViewsOps.updPlRow(${idx},'Kemasan',this.value)" placeholder="0" class="w-full h-9 rounded border-border-structural font-mono-data text-xs font-bold" />
             </div>
             <div class="sm:col-span-1">
               <label class="text-[10px] font-bold text-slate-500">Satuan</label>
@@ -672,8 +672,7 @@
           </div>
         </div>`;
     }).join('') +
-      `<datalist id="matDatalist">${mats.map(function (m) { return `<option value="${esc(m.Kode_Barang)}">${esc(m.Brand)} — ${esc(m.Deskripsi)}</option>`; }).join('')}</datalist>` +
-      `<datalist id="kemasanDatalist"><option value="Roll"></option><option value="Karton"></option><option value="Karung"></option><option value="Palet"></option><option value="Bale"></option><option value="Drum"></option><option value="Box"></option><option value="Pack"></option></datalist>`;
+      `<datalist id="matDatalist">${mats.map(function (m) { return `<option value="${esc(m.Kode_Barang)}">${esc(m.Brand)} — ${esc(m.Deskripsi)}</option>`; }).join('')}</datalist>`;
 
     document.getElementById('plTotalBar').innerHTML = `<span>Total Item: ${_plFormItems.length} • Total Qty: ${num(totQty)}</span><span class="text-orange-300">Total Nilai: ${rp(totVal)}</span>`;
   }
@@ -691,7 +690,7 @@
     renderPlFormRows();
   }
   function updPlRow(idx, field, val) {
-    _plFormItems[idx][field] = (field === 'Qty_Packinglist' || field === 'Harga_Satuan') ? Number(val || 0) : val;
+    _plFormItems[idx][field] = (field === 'Qty_Packinglist' || field === 'Harga_Satuan' || field === 'Kemasan') ? Number(val || 0) : val;
     const bar = document.getElementById('plTotalBar');
     if (bar) {
       let q = 0, v = 0;
@@ -700,7 +699,7 @@
     }
   }
   function addPlRow() {
-    _plFormItems.push({ Kode_Barang: '', Brand: '', Deskripsi: '', Nama_Mandarin: '', Ukuran: '-', Warna: '-', Kemasan: 'Roll', Satuan: 'PCS', Qty_Packinglist: 1, Harga_Satuan: 0, Remark: 'Bulk' });
+    _plFormItems.push({ Kode_Barang: '', Brand: '', Deskripsi: '', Nama_Mandarin: '', Ukuran: '-', Warna: '-', Kemasan: 1, Satuan: 'PCS', Qty_Packinglist: 1, Harga_Satuan: 0, Remark: 'Bulk' });
     renderPlFormRows();
   }
   function delPlRow(idx) {
@@ -776,7 +775,7 @@
                     <span class="px-2 py-0.5 rounded bg-slate-100 font-mono-data text-[10px]">${esc(d.No_PO_Internal)}</span>
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${d.Remark === 'Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}">${esc(d.Remark || 'Bulk')}</span>
                   </div>
-                  <div class="text-xs text-on-surface mt-1 font-medium">${esc(d.Deskripsi)}${d.Nama_Mandarin ? ' <span class="text-sky-700 font-semibold">(' + esc(d.Nama_Mandarin) + ')</span>' : ''} — <strong>${esc(d.Ukuran)} / ${esc(d.Warna)}</strong>${d.Kemasan ? ' • Kemasan: <strong>' + esc(d.Kemasan) + '</strong>' : ''}</div>
+                  <div class="text-xs text-on-surface mt-1 font-medium">${esc(d.Deskripsi)}${d.Nama_Mandarin ? ' <span class="text-sky-700 font-semibold">(' + esc(d.Nama_Mandarin) + ')</span>' : ''} — <strong>${esc(d.Ukuran)} / ${esc(d.Warna)}</strong>${d.Kemasan !== undefined && d.Kemasan !== '' ? ' • Jml Kemasan: <strong class="font-mono-data">' + num(d.Kemasan) + '</strong>' : ''}</div>
                   <div class="text-[11px] font-mono-data text-on-surface-variant mt-0.5">Qty PL: <strong>${num(d.Qty_Packinglist)} ${esc(d.Satuan)}</strong> • Sudah Bongkar: <strong>${num(d.Qty_Aktual_Bongkar)}</strong> • Harga: <strong class="text-emerald-700">${rp(d.Harga_Satuan)}</strong></div>
                 </div>
                 <div class="lg:col-span-2">

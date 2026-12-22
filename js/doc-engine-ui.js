@@ -244,7 +244,7 @@
           ['No. PO Internal', hdr.No_PO_Internal || '-'],
           ['Tanggal / Status', (hdr.Tgl_Packinglist || '-') + ' / ' + (hdr.Status_Bongkar || '-')]
         ],
-        columns: ['No', 'Kode Barang', 'Brand / Deskripsi / Mandarin / Uk / Warna', 'Kemasan / Remark', 'Lokator', 'Qty PL', 'Qty Aktual', 'Selisih', 'Harga Satuan', 'Subtotal'],
+        columns: ['No', 'Kode Barang', 'Brand / Deskripsi / Mandarin / Uk / Warna', 'Jml Kemasan / Remark', 'Lokator', 'Qty PL', 'Qty Aktual', 'Selisih', 'Harga Satuan', 'Subtotal'],
         rows: dets.map(function (d, i) {
           return [
             i + 1,

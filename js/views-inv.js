@@ -130,7 +130,7 @@
                   <td class="px-3 py-2.5 font-mono-data text-[11px]">${esc(s.No_Packinglist)}</td>
                   <td class="px-3 py-2.5 font-bold">${esc(s.Brand)}</td>
                   <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(s.Kode_Barang)} ${s.Remark ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold ${s.Remark === 'Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}">${esc(s.Remark)}</span>` : ''}</div><div class="text-[11px] text-on-surface-variant">${esc(s.Deskripsi)}${s.Nama_Mandarin ? ' • ' + esc(s.Nama_Mandarin) : ''}</div></td>
-                  <td class="px-3 py-2.5 whitespace-nowrap">${esc(s.Ukuran)} / <strong>${esc(s.Warna)}</strong>${s.Kemasan ? '<div class="text-[10px] text-slate-500">Kemasan: ' + esc(s.Kemasan) + '</div>' : ''}</td>
+                  <td class="px-3 py-2.5 whitespace-nowrap">${esc(s.Ukuran)} / <strong>${esc(s.Warna)}</strong>${s.Kemasan !== undefined && s.Kemasan !== '' ? '<div class="text-[10px] font-mono-data text-slate-500">Jml Kemasan: ' + num(s.Kemasan) + '</div>' : ''}</td>
                   <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-emerald-700">${num(s.Qty_Saldo)} ${esc(s.Satuan)}</td>
                   ${canPrice ? `<td class="px-3 py-2.5 font-mono-data text-right">${rp(s.Harga_Satuan)}</td>` : ''}
                   <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
