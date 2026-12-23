@@ -704,7 +704,7 @@
             ID_Stok: rndId('LOT-IMP'), Kode_Lokator: r.Kode_Lokator, Tipe_Lokator: /SCRAP/i.test(r.Kode_Lokator) ? 'Scrap' : /REJECT/i.test(r.Kode_Lokator) ? 'Reject' : /ALLOW/i.test(r.Kode_Lokator) ? 'Allowance' : 'Reguler',
             No_PO_Internal: r.No_PO_Internal || 'SALDO-AWAL', No_Packinglist: r.No_Packinglist || 'SALDO-AWAL',
             Brand: r.Brand || '-', Deskripsi: r.Deskripsi || r.Kode_Barang, Kode_Barang: r.Kode_Barang,
-            Ukuran: r.Ukuran || '-', Warna: r.Warna || '-', Satuan: r.Satuan || 'PCS',
+            Ukuran: r.Ukuran || '-', Warna: r.Warna || '-', Kemasan: Number(r.Jumlah_Kemasan !== undefined && r.Jumlah_Kemasan !== '' ? r.Jumlah_Kemasan : (r.Kemasan || 0)), Satuan: r.Satuan || 'PCS',
             Qty_Saldo: Number(r.Qty_Saldo || 0), Harga_Satuan: Number(r.Harga_Satuan || 0),
             Mata_Uang: r.Mata_Uang || 'IDR', Sumber_Masuk: 'Import_Saldo_Awal', Updated_At: new Date().toISOString()
           });

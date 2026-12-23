@@ -17,10 +17,10 @@
   const TEMPLATES = {
     saldo_awal: {
       label: 'Saldo Awal Stok per Lokator (Barang Eksisting)',
-      cols: ['Kode_Lokator', 'No_PO_Internal', 'No_Packinglist', 'Brand', 'Deskripsi', 'Kode_Barang', 'Ukuran', 'Warna', 'Satuan', 'Qty_Saldo', 'Harga_Satuan', 'Mata_Uang'],
+      cols: ['Kode_Lokator', 'No_PO_Internal', 'No_Packinglist', 'Brand', 'Deskripsi', 'Kode_Barang', 'Ukuran', 'Warna', 'Jumlah_Kemasan', 'Satuan', 'Qty_Saldo', 'Harga_Satuan', 'Mata_Uang'],
       sample: [
-        { Kode_Lokator: 'R-A01-01', No_PO_Internal: 'PO-INT-2026-088', No_Packinglist: 'SALDO-AWAL', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Satuan: 'YARD', Qty_Saldo: 250, Harga_Satuan: 42500, Mata_Uang: 'IDR' },
-        { Kode_Lokator: 'LOC-REJECT', No_PO_Internal: 'PO-INT-2026-088', No_Packinglist: 'SALDO-AWAL', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Satuan: 'YARD', Qty_Saldo: 12, Harga_Satuan: 42500, Mata_Uang: 'IDR' }
+        { Kode_Lokator: 'R-A01-01', No_PO_Internal: 'PO-INT-2026-088', No_Packinglist: 'SALDO-AWAL', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Jumlah_Kemasan: 12, Satuan: 'YARD', Qty_Saldo: 250, Harga_Satuan: 42500, Mata_Uang: 'IDR' },
+        { Kode_Lokator: 'LOC-REJECT', No_PO_Internal: 'PO-INT-2026-088', No_Packinglist: 'SALDO-AWAL', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Jumlah_Kemasan: 1, Satuan: 'YARD', Qty_Saldo: 12, Harga_Satuan: 42500, Mata_Uang: 'IDR' }
       ],
       required: ['Kode_Lokator', 'Kode_Barang', 'Qty_Saldo']
     },
@@ -214,6 +214,10 @@
         status = 'ERROR';
         msg = 'Qty_Saldo tidak boleh negatif';
         errCount++;
+      } else if (_target === 'saldo_awal' && r.Jumlah_Kemasan !== '' && Number(r.Jumlah_Kemasan) < 0) {
+        status = 'ERROR';
+        msg = 'Jumlah_Kemasan tidak boleh negatif';
+        errCount++;
       } else if (_target === 'saldo_awal' && !lokSet.has(String(r.Kode_Lokator).trim().toUpperCase())) {
         status = 'WARNING';
         msg = 'Lokator baru akan otomatis dibuat di Master_Lokator';
@@ -232,7 +236,9 @@
       <span class="px-2.5 py-1 rounded-full bg-red-100 text-red-800 font-bold">Error: ${errCount}</span>
     `;
 
-    const showCols = tpl.cols.slice(0, 6);
+    const showCols = _target === 'saldo_awal'
+      ? ['Kode_Lokator', 'No_PO_Internal', 'Kode_Barang', 'Brand', 'Jumlah_Kemasan', 'Qty_Saldo']
+      : tpl.cols.slice(0, 6);
     document.getElementById('impPreviewTableWrap').innerHTML = `
       <table class="wms-table w-full text-left text-xs">
         <thead>
