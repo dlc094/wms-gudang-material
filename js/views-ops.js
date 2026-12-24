@@ -24,7 +24,25 @@
 
   function esc(s) {
     return String(s === undefined || s === null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function sameKey(a, b) {
+    return String(a === undefined || a === null ? '' : a).trim() === String(b === undefined || b === null ? '' : b).trim();
+  }
+  function setSubmitBusy(form, busy, busyLabel) {
+    if (!form) return;
+    const btn = form.querySelector('button[type="submit"]');
+    if (!btn) return;
+    if (busy) {
+      if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.classList.add('opacity-60', 'cursor-wait');
+      btn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">sync</span><span>' + esc(busyLabel || 'Menyimpan...') + '</span>';
+    } else {
+      btn.disabled = false;
+      btn.classList.remove('opacity-60', 'cursor-wait');
+      if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+    }
   }
   function num(n) { return Number(n || 0).toLocaleString('id-ID'); }
   function rp(n) { return 'Rp ' + Number(n || 0).toLocaleString('id-ID'); }
@@ -287,7 +305,7 @@
 
         <!-- Filter Bar -->
         <div class="wms-card p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-          <input type="text" value="${esc(_plFilter.q)}" oninput="WMSViewsOps.setPlFilter('q',this.value)" placeholder="Cari No. Packinglist / Kontainer / PO / Supplier..." class="sm:col-span-2 h-10 rounded-lg border-border-structural text-xs" />
+          <input id="plSearchInput" type="text" value="${esc(_plFilter.q)}" oninput="WMSViewsOps.setPlFilter('q',this.value)" placeholder="Cari No. Packinglist / Kontainer / PO / Supplier..." class="sm:col-span-2 h-10 rounded-lg border-border-structural text-xs" />
           <select onchange="WMSViewsOps.setPlFilter('sumber',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
             <option value="">Semua Sumber (Lokal &amp; Import)</option>
             <option value="Lokal" ${_plFilter.sumber === 'Lokal' ? 'selected' : ''}>Lokal</option>
@@ -371,16 +389,31 @@
     document.getElementById('mainContent').innerHTML = html;
   }
 
-  function setPlFilter(k, v) { _plFilter[k] = v; renderPackinglist(); }
+  function setPlFilter(k, v) {
+    _plFilter[k] = v;
+    renderPackinglist();
+    if (k === 'q') {
+      const inp = document.getElementById('plSearchInput');
+      if (inp) {
+        inp.focus();
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+      }
+    }
+  }
 
   function openAddPackinglistModal(editNoPl) {
     const st = global.WMSApp.state;
-    _plEditingNo = editNoPl || null;
+    _plEditingNo = editNoPl !== undefined && editNoPl !== null && String(editNoPl) !== '' ? String(editNoPl) : null;
     let editHdr = null;
 
     if (_plEditingNo) {
-      editHdr = (st.packinglist.headers || []).find(function (h) { return h.No_Packinglist === _plEditingNo; });
-      const dets = (st.packinglist.details || []).filter(function (d) { return d.No_Packinglist === _plEditingNo; });
+      editHdr = (st.packinglist.headers || []).find(function (h) { return sameKey(h.No_Packinglist, _plEditingNo); });
+      const dets = (st.packinglist.details || []).filter(function (d) { return sameKey(d.No_Packinglist, _plEditingNo); });
+      if (!editHdr) {
+        global.WMSApp.toast('Data Packinglist "' + _plEditingNo + '" tidak ditemukan. Coba klik Refresh.', 'error');
+        _plEditingNo = null;
+        return;
+      }
       _plFormItems = dets.map(function (d) {
         return {
           PL_Detail_ID: d.PL_Detail_ID,
@@ -448,7 +481,7 @@
             <label class="block text-xs font-bold mb-1">Supplier *</label>
             <select id="plSupplier" class="w-full h-10 rounded-lg border-border-structural text-xs">
               ${(st.masters.supplier || []).map(function (s) {
-                const sel = editHdr && editHdr.Supplier_ID === s.Supplier_ID ? 'selected' : '';
+                const sel = editHdr && sameKey(editHdr.Supplier_ID, s.Supplier_ID) ? 'selected' : '';
                 return `<option value="${esc(s.Supplier_ID)}" data-nama="${esc(s.Nama_Supplier)}" ${sel}>${esc(s.Nama_Supplier)} (${esc(s.Kategori)})</option>`;
               }).join('')}
             </select>
@@ -678,7 +711,7 @@
   }
 
   function pickPlMat(idx, kode) {
-    const m = (global.WMSApp.state.masters.material || []).find(function (x) { return x.Kode_Barang === kode; });
+    const m = (global.WMSApp.state.masters.material || []).find(function (x) { return sameKey(x.Kode_Barang, kode); });
     _plFormItems[idx].Kode_Barang = kode;
     if (m) {
       _plFormItems[idx].Brand = m.Brand;
@@ -710,6 +743,7 @@
 
   async function submitPackinglist(e) {
     e.preventDefault();
+    const form = e.target;
     const supEl = document.getElementById('plSupplier');
     const supOpt = supEl.options[supEl.selectedIndex];
     const header = {
@@ -724,22 +758,33 @@
       Kurs_IDR: Number(document.getElementById('plKurs').value || 1)
     };
     const action = _plEditingNo ? 'packinglist.update' : 'packinglist.save';
-    const res = await global.WMSApi.call(action, { header: header, items: _plFormItems });
-    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
-    _plEditingNo = null;
-    global.WMSApp.toast(res.message, 'success');
-    global.WMSApp.closeModal();
-    await global.WMSApp.refreshData(true);
-    renderPackinglist();
+    setSubmitBusy(form, true, 'Menyimpan Packinglist...');
+    try {
+      const res = await global.WMSApi.call(action, { header: header, items: _plFormItems });
+      if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+      _plEditingNo = null;
+      global.WMSApp.toast(res.message, 'success');
+      global.WMSApp.closeModal();
+      await global.WMSApp.refreshData(true);
+      renderPackinglist();
+    } catch (err) {
+      global.WMSApp.toast('Gagal menyimpan Packinglist: ' + err.message, 'error');
+    } finally {
+      setSubmitBusy(form, false);
+    }
   }
 
   // Validasi Bongkar & Put-Away Lokator
   function openUnloading(noPl) {
     const st = global.WMSApp.state;
-    const hdr = (st.packinglist.headers || []).find(function (h) { return h.No_Packinglist === noPl; });
-    const dets = (st.packinglist.details || []).filter(function (d) { return d.No_Packinglist === noPl; });
-    const loks = (st.masters.lokator || []).filter(function (l) { return l.Status === 'Aktif'; });
-    if (!hdr) return;
+    const targetPl = String(noPl === undefined || noPl === null ? '' : noPl).trim();
+    const hdr = (st.packinglist.headers || []).find(function (h) { return sameKey(h.No_Packinglist, targetPl); });
+    const dets = (st.packinglist.details || []).filter(function (d) { return sameKey(d.No_Packinglist, targetPl); });
+    const loks = (st.masters.lokator || []).filter(function (l) { return String(l.Status || 'Aktif').trim().toLowerCase() === 'aktif'; });
+    if (!hdr) {
+      global.WMSApp.toast('Packinglist "' + targetPl + '" tidak ditemukan di memori. Silakan klik tombol Refresh.', 'error');
+      return;
+    }
 
     const html = `
       <div class="wms-view-enter space-y-4">
@@ -763,6 +808,18 @@
           </div>
         </div>
 
+        ${!loks.length ? `
+          <div class="p-4 rounded-xl bg-red-50 border border-red-300 text-xs text-red-900 flex items-center justify-between gap-3">
+            <div><strong>Master Lokator aktif masih kosong!</strong> Tambahkan minimal 1 lokator aktif di menu Master Data sebelum validasi bongkar.</div>
+            <button type="button" onclick="WMSApp.go('master')" class="h-9 px-3 rounded-lg bg-semantic-crimson text-white font-bold shrink-0">Buka Master Lokator</button>
+          </div>` : ''}
+
+        ${!dets.length ? `
+          <div class="wms-card p-8 text-center space-y-2">
+            <span class="material-symbols-outlined text-[40px] text-amber-500">inventory_2</span>
+            <div class="text-sm font-bold text-on-surface">Detail Item Packinglist Tidak Ditemukan</div>
+            <p class="text-xs text-on-surface-variant">Pastikan sheet <code>Packinglist_Detail</code> memiliki baris dengan No_Packinglist <strong>${esc(hdr.No_Packinglist)}</strong>, lalu klik Refresh.</p>
+          </div>` : `
         <form onsubmit="WMSViewsOps.submitUnloading(event,'${esc(hdr.No_Packinglist)}')" class="space-y-3">
           ${dets.map(function (d) {
             const sisa = Math.max(0, Number(d.Qty_Packinglist) - Number(d.Qty_Aktual_Bongkar || 0));
@@ -785,11 +842,11 @@
                 <div class="lg:col-span-3">
                   <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lokator Penempatan *</label>
                   <div class="flex gap-1.5">
-                    <select class="unld-lok flex-1 h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold">
-                      ${loks.map(function (l) {
+                    <select class="unld-lok flex-1 h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold" required>
+                      ${loks.length ? loks.map(function (l) {
                         const sel = d.Remark === 'Allowance' && l.Tipe_Lokator === 'Allowance' ? 'selected' : '';
                         return `<option value="${esc(l.Kode_Lokator)}" ${sel}>${esc(l.Kode_Lokator)} (${esc(l.Tipe_Lokator)})</option>`;
-                      }).join('')}
+                      }).join('') : '<option value="">-- Belum ada lokator aktif --</option>'}
                     </select>
                     <button type="button" onclick="WMSViewsOps.scanLocatorForRow(this)" class="h-11 w-11 rounded-lg bg-slate-100 hover:bg-orange-100 flex items-center justify-center shrink-0" title="Scan QR Lokator">
                       <span class="material-symbols-outlined text-[20px]">qr_code_scanner</span>
@@ -813,10 +870,11 @@
               <span>Konfirmasi Bongkar &amp; Akui sebagai Stok Gudang</span>
             </button>
           </div>
-        </form>
+        </form>`}
       </div>
     `;
     document.getElementById('mainContent').innerHTML = html;
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function fillAllAktual() {
@@ -836,48 +894,60 @@
 
   async function submitUnloading(e, noPl) {
     e.preventDefault();
+    const form = e.target;
     const lines = [];
+    let missingLok = false;
     document.querySelectorAll('[data-unld-row]').forEach(function (row) {
       const qty = Number(row.querySelector('.unld-qty').value || 0);
       if (qty > 0) {
+        const lok = row.querySelector('.unld-lok').value;
+        if (!lok) missingLok = true;
         lines.push({
           PL_Detail_ID: row.getAttribute('data-unld-row'),
           Qty_Aktual_Input: qty,
-          Kode_Lokator_Tujuan: row.querySelector('.unld-lok').value,
+          Kode_Lokator_Tujuan: lok,
           Catatan: row.querySelector('.unld-note').value
         });
       }
     });
     if (!lines.length) { global.WMSApp.toast('Isi minimal satu Qty Aktual > 0.', 'warning'); return; }
+    if (missingLok) { global.WMSApp.toast('Pilih Lokator Penempatan terlebih dahulu.', 'warning'); return; }
     const forceComplete = document.getElementById('unldForceDone').checked;
-    const res = await global.WMSApi.call('packinglist.validate', { No_Packinglist: noPl, lines: lines, forceComplete: forceComplete });
-    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+    setSubmitBusy(form, true, 'Memvalidasi Bongkar...');
+    try {
+      const res = await global.WMSApi.call('packinglist.validate', { No_Packinglist: String(noPl), lines: lines, forceComplete: forceComplete });
+      if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
 
-    global.WMSApp.toast(res.message, 'success');
-    await global.WMSApp.refreshData(true);
+      global.WMSApp.toast(res.message, 'success');
+      await global.WMSApp.refreshData(true);
 
-    const lots = (res.data && res.data.lots) || [];
-    global.WMSApp.openModal(`
-      <div class="p-6 text-center space-y-4">
-        <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center"><span class="material-symbols-outlined text-[34px]">verified</span></div>
-        <div>
-          <h3 class="font-bold text-base text-on-surface">Stok Resmi Diakui (${esc(res.data.No_Terima)})</h3>
-          <p class="text-xs text-on-surface-variant mt-1">${lots.length} lot material telah ditempatkan ke lokator. Anda dapat langsung mencetak Label Barcode Lot atau Report Penerimaan Packinglist.</p>
-        </div>
-        <div class="flex flex-col sm:flex-row gap-2 justify-center">
-          ${lots[0] ? `<button onclick='WMSApp.closeModal();StrukUI.cetakLabelLot(${JSON.stringify(lots[0]).replace(/'/g, "&#39;")})' class="h-11 px-4 rounded-lg bg-secondary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">barcode</span>Cetak Barcode Lot</button>` : ''}
-          <button onclick="WMSApp.closeModal();WMSApp.openReport('packinglist','${esc(noPl)}')" class="h-11 px-4 rounded-lg bg-primary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>Report Penerimaan PDF</button>
-          <button onclick="WMSApp.closeModal();WMSApp.go('packinglist')" class="h-11 px-4 rounded-lg border border-border-structural text-xs font-bold">Selesai</button>
-        </div>
-      </div>`, 'max-w-lg');
+      const lots = (res.data && res.data.lots) || [];
+      global.WMSApp.openModal(`
+        <div class="p-6 text-center space-y-4">
+          <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center"><span class="material-symbols-outlined text-[34px]">verified</span></div>
+          <div>
+            <h3 class="font-bold text-base text-on-surface">Stok Resmi Diakui (${esc(res.data.No_Terima)})</h3>
+            <p class="text-xs text-on-surface-variant mt-1">${lots.length} lot material telah ditempatkan ke lokator. Anda dapat langsung mencetak Label Barcode Lot atau Report Penerimaan Packinglist.</p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2 justify-center">
+            ${lots[0] ? `<button onclick='WMSApp.closeModal();StrukUI.cetakLabelLot(${JSON.stringify(lots[0]).replace(/'/g, "&#39;")})' class="h-11 px-4 rounded-lg bg-secondary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">barcode</span>Cetak Barcode Lot</button>` : ''}
+            <button onclick="WMSApp.closeModal();WMSApp.openReport('packinglist','${esc(noPl)}')" class="h-11 px-4 rounded-lg bg-primary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>Report Penerimaan PDF</button>
+            <button onclick="WMSApp.closeModal();WMSApp.go('packinglist')" class="h-11 px-4 rounded-lg border border-border-structural text-xs font-bold">Selesai</button>
+          </div>
+        </div>`, 'max-w-lg');
+    } catch (err) {
+      global.WMSApp.toast('Gagal memproses validasi bongkar: ' + err.message, 'error');
+    } finally {
+      setSubmitBusy(form, false);
+    }
   }
 
   // ==========================================================================
   // 3. BARANG KELUAR KE 11 LINE PRODUKSI (OUTBOUND + OWNER EDIT)
   // ==========================================================================
   function quickOutboundLot(idStok) {
-    const lot = (global.WMSApp.state.stok || []).find(function (s) { return s.ID_Stok === idStok; });
-    if (lot && !_outboundCart.some(function (c) { return c.ID_Stok === idStok; })) {
+    const lot = (global.WMSApp.state.stok || []).find(function (s) { return sameKey(s.ID_Stok, idStok); });
+    if (lot && !_outboundCart.some(function (c) { return sameKey(c.ID_Stok, idStok); })) {
       _outboundCart.push({ lot: lot, ID_Stok: lot.ID_Stok, Qty_Keluar: Math.min(10, Number(lot.Qty_Saldo)) });
     }
     _outboundTab = 'form';
@@ -1048,7 +1118,7 @@
       return Number(s.Qty_Saldo) > 0 && (String(s.ID_Stok).toUpperCase() === q || String(s.Kode_Barang).toUpperCase() === q);
     });
     if (!lot) { global.WMSApp.toast('Lot/Kode "' + code + '" tidak ditemukan atau saldo 0.', 'error'); return; }
-    if (_outboundCart.some(function (c) { return c.ID_Stok === lot.ID_Stok; })) { global.WMSApp.toast('Lot sudah ada di keranjang.', 'info'); return; }
+    if (_outboundCart.some(function (c) { return sameKey(c.ID_Stok, lot.ID_Stok); })) { global.WMSApp.toast('Lot sudah ada di keranjang.', 'info'); return; }
     _outboundCart.push({ lot: lot, ID_Stok: lot.ID_Stok, Qty_Keluar: 1 });
     renderOutbound();
     global.WMSApp.toast('Ditambahkan: ' + lot.Kode_Barang + ' (' + lot.Kode_Lokator + ')', 'success');
@@ -1061,6 +1131,7 @@
 
   async function submitOutbound(e) {
     e.preventDefault();
+    const form = e.target;
     if (!_outboundCart.length) { global.WMSApp.toast('Tambahkan minimal 1 material ke keranjang keluar.', 'warning'); return; }
     for (let i = 0; i < _outboundCart.length; i++) {
       if (_outboundCart[i].Qty_Keluar <= 0 || _outboundCart[i].Qty_Keluar > Number(_outboundCart[i].lot.Qty_Saldo)) {
@@ -1074,26 +1145,33 @@
       Catatan: document.getElementById('outCatatan').value.trim(),
       items: _outboundCart.map(function (c) { return { ID_Stok: c.ID_Stok, Qty_Keluar: c.Qty_Keluar }; })
     };
-    const res = await global.WMSApi.call('outbound.create', payload);
-    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
-    _outboundCart = [];
-    global.WMSApp.toast(res.message, 'success');
-    await global.WMSApp.refreshData(true);
+    setSubmitBusy(form, true, 'Menyimpan Pengeluaran...');
+    try {
+      const res = await global.WMSApi.call('outbound.create', payload);
+      if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+      _outboundCart = [];
+      global.WMSApp.toast(res.message, 'success');
+      await global.WMSApp.refreshData(true);
 
-    const slip = res.data;
-    global.WMSApp.openModal(`
-      <div class="p-6 text-center space-y-4">
-        <div class="w-14 h-14 rounded-full bg-orange-100 text-secondary-container mx-auto flex items-center justify-center"><span class="material-symbols-outlined text-[32px]">local_shipping</span></div>
-        <div>
-          <h3 class="font-bold text-base">Pengeluaran Berhasil (${esc(slip.No_Slip_Keluar)})</h3>
-          <p class="text-xs text-on-surface-variant mt-1">Tujuan: <strong>${esc(slip.Tujuan_Produksi)}</strong> • Peminta: <strong>${esc(slip.Nama_Peminta)}</strong></p>
-        </div>
-        <div class="flex flex-col sm:flex-row gap-2 justify-center">
-          <button onclick="WMSApp.closeModal();WMSApp.openReport('outbound','${esc(slip.No_Slip_Keluar)}')" class="h-11 px-4 rounded-lg bg-primary-container text-white font-bold text-xs">Cetak Slip A4 PDF</button>
-          <button onclick='WMSApp.closeModal();StrukUI.cetakSlipKeluar(${JSON.stringify(slip).replace(/'/g, "&#39;")})' class="h-11 px-4 rounded-lg bg-secondary-container text-white font-bold text-xs">Cetak Slip Thermal 58/80mm</button>
-          <button onclick="WMSApp.closeModal();WMSViewsOps.renderOutbound()" class="h-11 px-4 rounded-lg border border-border-structural text-xs font-bold">Tutup</button>
-        </div>
-      </div>`, 'max-w-lg');
+      const slip = res.data;
+      global.WMSApp.openModal(`
+        <div class="p-6 text-center space-y-4">
+          <div class="w-14 h-14 rounded-full bg-orange-100 text-secondary-container mx-auto flex items-center justify-center"><span class="material-symbols-outlined text-[32px]">local_shipping</span></div>
+          <div>
+            <h3 class="font-bold text-base">Pengeluaran Berhasil (${esc(slip.No_Slip_Keluar)})</h3>
+            <p class="text-xs text-on-surface-variant mt-1">Tujuan: <strong>${esc(slip.Tujuan_Produksi)}</strong> • Peminta: <strong>${esc(slip.Nama_Peminta)}</strong></p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2 justify-center">
+            <button onclick="WMSApp.closeModal();WMSApp.openReport('outbound','${esc(slip.No_Slip_Keluar)}')" class="h-11 px-4 rounded-lg bg-primary-container text-white font-bold text-xs">Cetak Slip A4 PDF</button>
+            <button onclick='WMSApp.closeModal();StrukUI.cetakSlipKeluar(${JSON.stringify(slip).replace(/'/g, "&#39;")})' class="h-11 px-4 rounded-lg bg-secondary-container text-white font-bold text-xs">Cetak Slip Thermal 58/80mm</button>
+            <button onclick="WMSApp.closeModal();WMSViewsOps.renderOutbound()" class="h-11 px-4 rounded-lg border border-border-structural text-xs font-bold">Tutup</button>
+          </div>
+        </div>`, 'max-w-lg');
+    } catch (err) {
+      global.WMSApp.toast('Gagal menyimpan pengeluaran: ' + err.message, 'error');
+    } finally {
+      setSubmitBusy(form, false);
+    }
   }
 
   // ==========================================================================
@@ -1251,7 +1329,7 @@
 
   function setReturTab(t) { _returTab = t; renderRetur(); }
   function fillRetMat(kode) {
-    const m = (global.WMSApp.state.masters.material || []).find(function (x) { return x.Kode_Barang === kode; });
+    const m = (global.WMSApp.state.masters.material || []).find(function (x) { return sameKey(x.Kode_Barang, kode); });
     if (!m) return;
     document.getElementById('retBrand').value = m.Brand || '';
     document.getElementById('retDesk').value = m.Deskripsi || '';
@@ -1261,27 +1339,35 @@
   }
   async function submitRetur(e) {
     e.preventDefault();
-    const res = await global.WMSApi.call('retur.create', {
-      Asal_Produksi: document.getElementById('retAsal').value,
-      Nama_Pengembali: document.getElementById('retPengembali').value.trim(),
-      Nama_Penerima: document.getElementById('retPenerima').value.trim(),
-      Kode_Barang: document.getElementById('retKode').value.trim(),
-      No_PO_Internal: document.getElementById('retPo').value.trim(),
-      Brand: document.getElementById('retBrand').value.trim(),
-      Deskripsi: document.getElementById('retDesk').value.trim(),
-      Ukuran: document.getElementById('retUkuran').value.trim(),
-      Warna: document.getElementById('retWarna').value.trim(),
-      Kode_Lokator_Tujuan: document.getElementById('retLok').value,
-      Qty_Retur: Number(document.getElementById('retQty').value || 0),
-      Satuan: document.getElementById('retSatuan').value.trim(),
-      Kondisi_Barang: document.getElementById('retKondisi').value,
-      Alasan_Retur: document.getElementById('retAlasan').value.trim()
-    });
-    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
-    global.WMSApp.toast(res.message, 'success');
-    await global.WMSApp.refreshData(true);
-    _returTab = 'history';
-    renderRetur();
+    const form = e.target;
+    setSubmitBusy(form, true, 'Menyimpan Retur...');
+    try {
+      const res = await global.WMSApi.call('retur.create', {
+        Asal_Produksi: document.getElementById('retAsal').value,
+        Nama_Pengembali: document.getElementById('retPengembali').value.trim(),
+        Nama_Penerima: document.getElementById('retPenerima').value.trim(),
+        Kode_Barang: document.getElementById('retKode').value.trim(),
+        No_PO_Internal: document.getElementById('retPo').value.trim(),
+        Brand: document.getElementById('retBrand').value.trim(),
+        Deskripsi: document.getElementById('retDesk').value.trim(),
+        Ukuran: document.getElementById('retUkuran').value.trim(),
+        Warna: document.getElementById('retWarna').value.trim(),
+        Kode_Lokator_Tujuan: document.getElementById('retLok').value,
+        Qty_Retur: Number(document.getElementById('retQty').value || 0),
+        Satuan: document.getElementById('retSatuan').value.trim(),
+        Kondisi_Barang: document.getElementById('retKondisi').value,
+        Alasan_Retur: document.getElementById('retAlasan').value.trim()
+      });
+      if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+      global.WMSApp.toast(res.message, 'success');
+      await global.WMSApp.refreshData(true);
+      _returTab = 'history';
+      renderRetur();
+    } catch (err) {
+      global.WMSApp.toast('Gagal menyimpan retur: ' + err.message, 'error');
+    } finally {
+      setSubmitBusy(form, false);
+    }
   }
 
   // ==========================================================================
@@ -1328,7 +1414,7 @@
                 <select id="mutLotAsal" required class="flex-1 h-11 rounded-lg border-border-structural font-mono-data text-xs">
                   <option value="">-- Pilih Lot Stok Asal --</option>
                   ${activeLots.map(function (l) {
-                    return `<option value="${esc(l.ID_Stok)}" ${_mutasiPresetLot === l.ID_Stok ? 'selected' : ''}>[${esc(l.Kode_Lokator)}] ${esc(l.Kode_Barang)} | ${esc(l.No_PO_Internal)} | Saldo: ${num(l.Qty_Saldo)} ${esc(l.Satuan)}</option>`;
+                    return `<option value="${esc(l.ID_Stok)}" ${sameKey(_mutasiPresetLot, l.ID_Stok) ? 'selected' : ''}>[${esc(l.Kode_Lokator)}] ${esc(l.Kode_Barang)} | ${esc(l.No_PO_Internal)} | Saldo: ${num(l.Qty_Saldo)} ${esc(l.Satuan)}</option>`;
                   }).join('')}
                 </select>
                 <button type="button" onclick="WMSViewsOps.scanMutasiAsal()" class="h-11 px-3 rounded-lg bg-primary-container text-white"><span class="material-symbols-outlined">qr_code_scanner</span></button>
@@ -1431,18 +1517,26 @@
   }
   async function submitMutasi(e) {
     e.preventDefault();
-    const res = await global.WMSApi.call('mutasi.create', {
-      Jenis_Mutasi: _mutasiJenis,
-      ID_Stok_Asal: document.getElementById('mutLotAsal').value,
-      Lokator_Tujuan: document.getElementById('mutLokTujuan').value,
-      Qty_Mutasi: Number(document.getElementById('mutQty').value || 0),
-      Alasan: document.getElementById('mutAlasan').value.trim()
-    });
-    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
-    _mutasiPresetLot = '';
-    global.WMSApp.toast(res.message, 'success');
-    await global.WMSApp.refreshData(true);
-    renderMutasi();
+    const form = e.target;
+    setSubmitBusy(form, true, 'Memproses Mutasi...');
+    try {
+      const res = await global.WMSApi.call('mutasi.create', {
+        Jenis_Mutasi: _mutasiJenis,
+        ID_Stok_Asal: document.getElementById('mutLotAsal').value,
+        Lokator_Tujuan: document.getElementById('mutLokTujuan').value,
+        Qty_Mutasi: Number(document.getElementById('mutQty').value || 0),
+        Alasan: document.getElementById('mutAlasan').value.trim()
+      });
+      if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+      _mutasiPresetLot = '';
+      global.WMSApp.toast(res.message, 'success');
+      await global.WMSApp.refreshData(true);
+      renderMutasi();
+    } catch (err) {
+      global.WMSApp.toast('Gagal memproses mutasi: ' + err.message, 'error');
+    } finally {
+      setSubmitBusy(form, false);
+    }
   }
 
   global.WMSViewsOps = {

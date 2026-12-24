@@ -50,16 +50,64 @@
     });
   }
 
+  const TEXT_KEYS = [
+    'No_Packinglist', 'PL_Detail_ID', 'No_Kontainer', 'No_PO_Internal', 'Supplier_ID', 'Supplier_Nama',
+    'Kode_Barang', 'Barcode_SKU', 'Kode_Lokator', 'Kode_Lokator_Tujuan', 'Kode_Lokator_Asal',
+    'Lokator_Asal', 'Lokator_Tujuan', 'ID_Stok', 'ID_Stok_Asal', 'ID_Stok_Tujuan', 'Kode_Line',
+    'No_Terima', 'No_Slip_Keluar', 'No_Retur', 'No_Mutasi', 'No_STO', 'STO_Detail_ID',
+    'Brand', 'Deskripsi', 'Nama_Mandarin', 'Ukuran', 'Warna', 'Satuan', 'Kontak', 'User_ID', 'Username'
+  ];
+
+  function normalizeRows(rows) {
+    if (!Array.isArray(rows)) return [];
+    return rows.map(function (r) {
+      if (!r || typeof r !== 'object') return r;
+      const copy = Object.assign({}, r);
+      for (let i = 0; i < TEXT_KEYS.length; i++) {
+        const k = TEXT_KEYS[i];
+        if (copy[k] !== undefined && copy[k] !== null && typeof copy[k] !== 'string') {
+          copy[k] = String(copy[k]);
+        }
+      }
+      return copy;
+    });
+  }
+
   function applyBootData(d) {
     if (!d) return;
     if (d.user) state.user = d.user;
     if (d.settings) state.settings = d.settings;
     if (d.dashboard) state.dashboard = d.dashboard;
-    if (d.masters) state.masters = d.masters;
-    if (d.stok) state.stok = d.stok;
-    if (d.packinglist) state.packinglist = d.packinglist;
-    if (d.transaksi) state.transaksi = d.transaksi;
-    if (d.sto) state.sto = d.sto;
+    if (d.masters) {
+      state.masters = {
+        lokator: normalizeRows(d.masters.lokator),
+        supplier: normalizeRows(d.masters.supplier),
+        po: normalizeRows(d.masters.po),
+        material: normalizeRows(d.masters.material),
+        produksi: normalizeRows(d.masters.produksi)
+      };
+    }
+    if (d.stok) state.stok = normalizeRows(d.stok);
+    if (d.packinglist) {
+      state.packinglist = {
+        headers: normalizeRows(d.packinglist.headers),
+        details: normalizeRows(d.packinglist.details)
+      };
+    }
+    if (d.transaksi) {
+      state.transaksi = {
+        masuk: normalizeRows(d.transaksi.masuk),
+        keluar: normalizeRows(d.transaksi.keluar),
+        retur: normalizeRows(d.transaksi.retur),
+        mutasi: normalizeRows(d.transaksi.mutasi)
+      };
+    }
+    if (d.sto) {
+      state.sto = {
+        headers: normalizeRows(d.sto.headers),
+        details: normalizeRows(d.sto.details)
+      };
+    }
     if (d.struk) {
       state.struk = d.struk;
       global.StrukPrinter.pasang({
@@ -183,8 +231,18 @@
       if (res.success && res.data) {
         global.WMSApi.setCachedBoot(res.data);
         applyBootData(res.data);
-        // Perbarui tampilan aktif saat ini tanpa berkedip
-        if (state.currentRoute === 'dashboard') global.WMSViewsOps.renderDashboard();
+        // Perbarui tampilan aktif saat ini tanpa mengganggu input/form yang sedang diisi
+        if (state.currentRoute === 'dashboard') {
+          global.WMSViewsOps.renderDashboard();
+        } else if (showFeedback) {
+          const isUnloadingOpen = !!document.querySelector('[data-unld-row]');
+          if (state.currentRoute === 'packinglist' && !isUnloadingOpen) global.WMSViewsOps.renderPackinglist();
+          else if (state.currentRoute === 'stok') global.WMSViewsInv.renderStok();
+          else if (state.currentRoute === 'sto') global.WMSViewsInv.renderSto();
+          else if (state.currentRoute === 'reports') global.DocEngineUI.render();
+          else if (state.currentRoute === 'master') global.WMSViewsInv.renderMaster();
+          else if (state.currentRoute === 'owner') global.WMSViewsInv.renderOwnerAdmin();
+        }
         if (showFeedback) toast('Data tersinkronisasi (' + (res.ms || 0) + ' ms' + (res.cached ? ' • Cache' : '') + ')', 'success');
       }
     } catch (err) {

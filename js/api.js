@@ -83,12 +83,23 @@
   async function executeFetch(action, data, opts) {
     const url = getGasUrl();
     const body = { action: action, data: data || {}, token: getToken() };
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // WAJIB anti-CORS GAS
-      body: JSON.stringify(body)
-    });
-    const json = await res.json();
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // WAJIB anti-CORS GAS
+        body: JSON.stringify(body)
+      });
+    } catch (netErr) {
+      return { success: false, data: null, message: 'Gagal terhubung ke server GAS. Periksa koneksi internet Anda.' };
+    }
+    let json;
+    try {
+      const txt = await res.text();
+      json = JSON.parse(txt);
+    } catch (parseErr) {
+      return { success: false, data: null, message: 'Respon server GAS tidak valid (HTTP ' + res.status + '). Pastikan Web App GAS sudah di-deploy dengan akses Anyone.' };
+    }
 
     // Auto drain antrean async GAS di latar belakang tanpa memblokir UI
     if (json && json.nq > 0 && action !== 'queue.drain') {

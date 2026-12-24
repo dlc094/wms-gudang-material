@@ -14,7 +14,10 @@
 
   function esc(s) {
     return String(s === undefined || s === null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function sameKey(a, b) {
+    return String(a === undefined || a === null ? '' : a).trim() === String(b === undefined || b === null ? '' : b).trim();
   }
   function num(n) { return Number(n || 0).toLocaleString('id-ID'); }
   function rp(n) { return 'Rp ' + Number(n || 0).toLocaleString('id-ID'); }
@@ -25,12 +28,12 @@
   function getFilteredStok() {
     return (global.WMSApp.state.stok || []).filter(function (s) {
       if (Number(s.Qty_Saldo || 0) <= 0) return false;
-      if (_stokFilter.tipe && s.Tipe_Lokator !== _stokFilter.tipe) return false;
-      if (_stokFilter.lokator && s.Kode_Lokator !== _stokFilter.lokator) return false;
-      if (_stokFilter.po && s.No_PO_Internal !== _stokFilter.po) return false;
-      if (_stokFilter.brand && s.Brand !== _stokFilter.brand) return false;
+      if (_stokFilter.tipe && !sameKey(s.Tipe_Lokator, _stokFilter.tipe)) return false;
+      if (_stokFilter.lokator && !sameKey(s.Kode_Lokator, _stokFilter.lokator)) return false;
+      if (_stokFilter.po && !sameKey(s.No_PO_Internal, _stokFilter.po)) return false;
+      if (_stokFilter.brand && !sameKey(s.Brand, _stokFilter.brand)) return false;
       if (_stokFilter.q) {
-        const hay = [s.ID_Stok, s.Kode_Lokator, s.No_PO_Internal, s.No_Packinglist, s.Brand, s.Deskripsi, s.Kode_Barang, s.Ukuran, s.Warna].join(' ').toLowerCase();
+        const hay = [s.ID_Stok, s.Kode_Lokator, s.No_PO_Internal, s.No_Packinglist, s.Brand, s.Deskripsi, s.Nama_Mandarin, s.Kode_Barang, s.Ukuran, s.Warna].join(' ').toLowerCase();
         if (hay.indexOf(_stokFilter.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -41,8 +44,8 @@
     const st = global.WMSApp.state;
     const canPrice = st.user && (st.user.role === 'Owner' || st.user.role === 'Manager');
     const allActive = (st.stok || []).filter(function (s) { return Number(s.Qty_Saldo) > 0; });
-    const pos = Array.from(new Set(allActive.map(function (s) { return s.No_PO_Internal; }))).filter(Boolean);
-    const brands = Array.from(new Set(allActive.map(function (s) { return s.Brand; }))).filter(Boolean);
+    const pos = Array.from(new Set(allActive.map(function (s) { return String(s.No_PO_Internal || ''); }))).filter(Boolean);
+    const brands = Array.from(new Set(allActive.map(function (s) { return String(s.Brand || ''); }))).filter(Boolean);
     const rows = getFilteredStok();
     const totalQty = rows.reduce(function (a, b) { return a + Number(b.Qty_Saldo || 0); }, 0);
 
@@ -62,7 +65,7 @@
 
         <!-- Multi-Criteria Filter Bar (0ms instant filter) -->
         <div class="wms-card p-3.5 grid grid-cols-2 lg:grid-cols-6 gap-2.5">
-          <input type="text" value="${esc(_stokFilter.q)}" oninput="WMSViewsInv.setStokFilter('q',this.value)" placeholder="Cari Kode / Deskripsi / Warna / PL..." class="col-span-2 h-10 rounded-lg border-border-structural text-xs" />
+          <input id="stokSearchInput" type="text" value="${esc(_stokFilter.q)}" oninput="WMSViewsInv.setStokFilter('q',this.value)" placeholder="Cari Kode / Deskripsi / Warna / PL..." class="col-span-2 h-10 rounded-lg border-border-structural text-xs" />
           <select onchange="WMSViewsInv.setStokFilter('tipe',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
             <option value="">Semua Tipe Lokator</option>
             <option value="Reguler" ${_stokFilter.tipe === 'Reguler' ? 'selected' : ''}>Reguler</option>
@@ -148,7 +151,17 @@
     document.getElementById('mainContent').innerHTML = html;
   }
 
-  function setStokFilter(k, v) { _stokFilter[k] = v; renderStok(); }
+  function setStokFilter(k, v) {
+    _stokFilter[k] = v;
+    renderStok();
+    if (k === 'q') {
+      const inp = document.getElementById('stokSearchInput');
+      if (inp) {
+        inp.focus();
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+      }
+    }
+  }
   function resetStokFilter() { _stokFilter = { q: '', tipe: '', lokator: '', po: '', brand: '' }; renderStok(); }
   function exportStok(fmt) { global.DocEngineUI.exportRowsToFile(getFilteredStok(), 'Stok_Gudang_Material_' + new Date().toISOString().slice(0, 10), fmt); }
 
@@ -159,9 +172,9 @@
     const st = global.WMSApp.state;
     const headers = st.sto.headers || [];
     const canApprove = st.user && (st.user.role === 'Manager' || st.user.role === 'Owner');
-    if (!_stoActiveNo && headers.length) _stoActiveNo = headers[0].No_STO;
-    const curHdr = headers.find(function (h) { return h.No_STO === _stoActiveNo; });
-    const curDets = curHdr ? (st.sto.details || []).filter(function (d) { return d.No_STO === curHdr.No_STO; }) : [];
+    if (!_stoActiveNo && headers.length) _stoActiveNo = String(headers[0].No_STO);
+    const curHdr = headers.find(function (h) { return sameKey(h.No_STO, _stoActiveNo); });
+    const curDets = curHdr ? (st.sto.details || []).filter(function (d) { return sameKey(d.No_STO, curHdr.No_STO); }) : [];
 
     const html = `
       <div class="wms-view-enter space-y-4">

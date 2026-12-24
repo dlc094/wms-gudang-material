@@ -17,7 +17,10 @@
 
   function esc(s) {
     return String(s === undefined || s === null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function sameKey(a, b) {
+    return String(a === undefined || a === null ? '' : a).trim() === String(b === undefined || b === null ? '' : b).trim();
   }
 
   function rp(n) {
@@ -44,7 +47,7 @@
 
   function renderReportsView(preset) {
     if (preset && preset.type) _selectedType = preset.type;
-    if (preset && preset.docKey) _selectedDocKey = preset.docKey;
+    if (preset && preset.docKey !== undefined) _selectedDocKey = String(preset.docKey);
     _lastIssuedMeta = null;
 
     const st = global.WMSApp.state;
@@ -151,44 +154,44 @@
 
     if (_selectedType === 'packinglist') {
       const list = st.packinglist.headers || [];
-      if (!_selectedDocKey && list.length) _selectedDocKey = list[0].No_Packinglist;
+      if (!_selectedDocKey && list.length) _selectedDocKey = String(list[0].No_Packinglist);
       box.innerHTML = `
         <label class="block text-[11px] font-semibold text-on-surface-variant mb-1">Pilih No. Packinglist</label>
         <select onchange="DocEngineUI.setDocKey(this.value)" class="w-full h-10 rounded-lg border-border-structural text-xs font-mono-data">
           ${list.map(function (h) {
-            return `<option value="${esc(h.No_Packinglist)}" ${_selectedDocKey === h.No_Packinglist ? 'selected' : ''}>${esc(h.No_Packinglist)} (${esc(h.Sumber)} — ${esc(h.Status_Bongkar)})</option>`;
+            return `<option value="${esc(h.No_Packinglist)}" ${sameKey(_selectedDocKey, h.No_Packinglist) ? 'selected' : ''}>${esc(h.No_Packinglist)} (${esc(h.Sumber)} — ${esc(h.Status_Bongkar)})</option>`;
           }).join('') || '<option value="">Belum ada Packinglist</option>'}
         </select>`;
     } else if (_selectedType === 'outbound') {
-      const slips = Array.from(new Set((st.transaksi.keluar || []).map(function (x) { return x.No_Slip_Keluar; })));
+      const slips = Array.from(new Set((st.transaksi.keluar || []).map(function (x) { return String(x.No_Slip_Keluar); })));
       if (!_selectedDocKey && slips.length) _selectedDocKey = slips[0];
       box.innerHTML = `
         <label class="block text-[11px] font-semibold text-on-surface-variant mb-1">Pilih No. Slip Pengeluaran</label>
         <select onchange="DocEngineUI.setDocKey(this.value)" class="w-full h-10 rounded-lg border-border-structural text-xs font-mono-data">
           ${slips.map(function (no) {
-            const first = st.transaksi.keluar.find(function (x) { return x.No_Slip_Keluar === no; }) || {};
-            return `<option value="${esc(no)}" ${_selectedDocKey === no ? 'selected' : ''}>${esc(no)} → ${esc(first.Tujuan_Produksi)}</option>`;
+            const first = st.transaksi.keluar.find(function (x) { return sameKey(x.No_Slip_Keluar, no); }) || {};
+            return `<option value="${esc(no)}" ${sameKey(_selectedDocKey, no) ? 'selected' : ''}>${esc(no)} → ${esc(first.Tujuan_Produksi)}</option>`;
           }).join('') || '<option value="">Belum ada pengeluaran</option>'}
         </select>`;
     } else if (_selectedType === 'retur') {
-      const rets = Array.from(new Set((st.transaksi.retur || []).map(function (x) { return x.No_Retur; })));
+      const rets = Array.from(new Set((st.transaksi.retur || []).map(function (x) { return String(x.No_Retur); })));
       if (!_selectedDocKey && rets.length) _selectedDocKey = rets[0];
       box.innerHTML = `
         <label class="block text-[11px] font-semibold text-on-surface-variant mb-1">Pilih No. Retur Produksi</label>
         <select onchange="DocEngineUI.setDocKey(this.value)" class="w-full h-10 rounded-lg border-border-structural text-xs font-mono-data">
           ${rets.map(function (no) {
-            const first = st.transaksi.retur.find(function (x) { return x.No_Retur === no; }) || {};
-            return `<option value="${esc(no)}" ${_selectedDocKey === no ? 'selected' : ''}>${esc(no)} ← ${esc(first.Asal_Produksi)}</option>`;
+            const first = st.transaksi.retur.find(function (x) { return sameKey(x.No_Retur, no); }) || {};
+            return `<option value="${esc(no)}" ${sameKey(_selectedDocKey, no) ? 'selected' : ''}>${esc(no)} ← ${esc(first.Asal_Produksi)}</option>`;
           }).join('') || '<option value="">Belum ada transaksi retur</option>'}
         </select>`;
     } else if (_selectedType === 'sto') {
       const list = st.sto.headers || [];
-      if (!_selectedDocKey && list.length) _selectedDocKey = list[0].No_STO;
+      if (!_selectedDocKey && list.length) _selectedDocKey = String(list[0].No_STO);
       box.innerHTML = `
         <label class="block text-[11px] font-semibold text-on-surface-variant mb-1">Pilih Sesi Stock Opname (STO)</label>
         <select onchange="DocEngineUI.setDocKey(this.value)" class="w-full h-10 rounded-lg border-border-structural text-xs font-mono-data">
           ${list.map(function (h) {
-            return `<option value="${esc(h.No_STO)}" ${_selectedDocKey === h.No_STO ? 'selected' : ''}>${esc(h.No_STO)} (${esc(h.Status_Approval)})</option>`;
+            return `<option value="${esc(h.No_STO)}" ${sameKey(_selectedDocKey, h.No_STO) ? 'selected' : ''}>${esc(h.No_STO)} (${esc(h.Status_Approval)})</option>`;
           }).join('') || '<option value="">Belum ada sesi STO</option>'}
         </select>`;
     } else if (_selectedType === 'mutasi') {
@@ -227,11 +230,11 @@
     const canPrice = st.user && (st.user.role === 'Owner' || st.user.role === 'Manager');
 
     if (_selectedType === 'packinglist') {
-      const hdr = (st.packinglist.headers || []).find(function (h) { return h.No_Packinglist === _selectedDocKey; }) || {};
-      const dets = (st.packinglist.details || []).filter(function (d) { return d.No_Packinglist === _selectedDocKey; });
+      const hdr = (st.packinglist.headers || []).find(function (h) { return sameKey(h.No_Packinglist, _selectedDocKey); }) || {};
+      const dets = (st.packinglist.details || []).filter(function (d) { return sameKey(d.No_Packinglist, _selectedDocKey); });
       const masukMap = {};
-      (st.transaksi.masuk || []).filter(function (m) { return m.No_Packinglist === _selectedDocKey; }).forEach(function (m) {
-        masukMap[m.PL_Detail_ID] = m.Kode_Lokator_Tujuan;
+      (st.transaksi.masuk || []).filter(function (m) { return sameKey(m.No_Packinglist, _selectedDocKey); }).forEach(function (m) {
+        masukMap[String(m.PL_Detail_ID)] = m.Kode_Lokator_Tujuan;
       });
       return {
         tplId: 'TPL-RCV-PL',
@@ -267,7 +270,7 @@
     }
 
     if (_selectedType === 'outbound') {
-      const rows = (st.transaksi.keluar || []).filter(function (x) { return x.No_Slip_Keluar === _selectedDocKey; });
+      const rows = (st.transaksi.keluar || []).filter(function (x) { return sameKey(x.No_Slip_Keluar, _selectedDocKey); });
       const first = rows[0] || {};
       const sumQty = rows.reduce(function (a, b) { return a + Number(b.Qty_Keluar || 0); }, 0);
       return {
@@ -292,7 +295,7 @@
     }
 
     if (_selectedType === 'retur') {
-      const rows = (st.transaksi.retur || []).filter(function (x) { return x.No_Retur === _selectedDocKey; });
+      const rows = (st.transaksi.retur || []).filter(function (x) { return sameKey(x.No_Retur, _selectedDocKey); });
       const first = rows[0] || {};
       return {
         tplId: 'TPL-RET-PROD',
@@ -316,8 +319,8 @@
     }
 
     if (_selectedType === 'sto') {
-      const hdr = (st.sto.headers || []).find(function (h) { return h.No_STO === _selectedDocKey; }) || {};
-      const dets = (st.sto.details || []).filter(function (d) { return d.No_STO === _selectedDocKey; });
+      const hdr = (st.sto.headers || []).find(function (h) { return sameKey(h.No_STO, _selectedDocKey); }) || {};
+      const dets = (st.sto.details || []).filter(function (d) { return sameKey(d.No_STO, _selectedDocKey); });
       return {
         tplId: 'TPL-STO-BA',
         title: 'BERITA ACARA STOCK OPNAME (STO)',
