@@ -404,12 +404,26 @@
       const k = keys[data.entity];
       const item = Object.assign({ Status: 'Aktif' }, data.item);
       if (data.entity === 'supplier' && !item.Supplier_ID) item.Supplier_ID = rndId('SUP');
-      const idx = list.findIndex(function (x) { return String(x[k]).toUpperCase() === String(item[k]).toUpperCase(); });
+      const lookupKey = String(data.originalKey || item[k] || '').trim().toUpperCase();
+      const idx = list.findIndex(function (x) { return String(x[k]).trim().toUpperCase() === lookupKey; });
       if (idx > -1) list[idx] = Object.assign({}, list[idx], item);
       else list.unshift(item);
       db.masters[data.entity] = list;
       saveDemoDb(db);
       return { success: true, data: item, message: 'Master data tersimpan.' };
+    }
+
+    if (action === 'master.delete') {
+      if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat menghapus Master Data.' };
+      const list = db.masters[data.entity] || [];
+      const keys = { lokator: 'Kode_Lokator', supplier: 'Supplier_ID', po: 'No_PO_Internal', material: 'Kode_Barang', produksi: 'Kode_Line' };
+      const k = keys[data.entity];
+      const kv = String(data.keyValue || '').trim().toUpperCase();
+      const before = list.length;
+      db.masters[data.entity] = list.filter(function (x) { return String(x[k]).trim().toUpperCase() !== kv; });
+      if (db.masters[data.entity].length === before) return { success: false, message: 'Data master tidak ditemukan.' };
+      saveDemoDb(db);
+      return { success: true, data: { key: data.keyValue }, message: 'Data master berhasil dihapus.' };
     }
 
     if (action === 'packinglist.save') {

@@ -21,6 +21,7 @@
   let _plFilter = { q: '', sumber: '', status: '' };
   let _plFormItems = [];
   let _plEditingNo = null; // null = mode tambah baru, string = mode edit Owner
+  let _lastValidatedLots = [];
 
   function esc(s) {
     return String(s === undefined || s === null ? '' : s)
@@ -774,7 +775,111 @@
     }
   }
 
-  // Validasi Bongkar & Put-Away Lokator
+  function buildUnldAllocRowHtml(detailId, loks, defaultLok, qtyVal, noteVal, rowIdx, canDelete) {
+    const lokOptsHtml = loks.length
+      ? loks.map(function (l) {
+          const sel = sameKey(l.Kode_Lokator, defaultLok) ? 'selected' : '';
+          return `<option value="${esc(l.Kode_Lokator)}" ${sel}>${esc(l.Kode_Lokator)} — ${esc(l.Nama_Zona || '')} (${esc(l.Tipe_Lokator)})</option>`;
+        }).join('')
+      : '<option value="">-- Belum ada lokator aktif --</option>';
+
+    return `
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-2.5 rounded-lg bg-slate-50 border border-border-table" data-unld-alloc="${esc(detailId)}">
+        <div class="sm:col-span-3">
+          <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lokator #${rowIdx} — Qty Bongkar</label>
+          <input type="number" min="0" step="any" value="${qtyVal}" oninput="WMSViewsOps.recalcUnldItem(this)" class="unld-qty w-full h-10 rounded-lg border-2 border-primary-container font-mono-data font-bold text-sm" />
+        </div>
+        <div class="sm:col-span-5">
+          <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lokator Penempatan *</label>
+          <div class="flex gap-1.5">
+            <select class="unld-lok flex-1 h-10 rounded-lg border-border-structural font-mono-data text-xs font-bold" required>
+              ${lokOptsHtml}
+            </select>
+            <button type="button" onclick="WMSViewsOps.scanLocatorForRow(this)" class="h-10 w-10 rounded-lg bg-white border border-border-structural hover:bg-orange-100 flex items-center justify-center shrink-0" title="Scan QR Lokator">
+              <span class="material-symbols-outlined text-[18px]">qr_code_scanner</span>
+            </button>
+          </div>
+        </div>
+        <div class="sm:col-span-3">
+          <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Catatan</label>
+          <input type="text" value="${esc(noteVal || '')}" placeholder="Opsional (mis. palet 1)..." class="unld-note w-full h-10 rounded-lg border-border-structural text-xs" />
+        </div>
+        <div class="sm:col-span-1 flex justify-end">
+          <button type="button" onclick="WMSViewsOps.delUnldSplit(this)" class="unld-del-btn h-10 w-10 rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center ${canDelete ? '' : 'opacity-30 pointer-events-none'}" title="Hapus baris pecahan lokator">
+            <span class="material-symbols-outlined text-[18px]">delete</span>
+          </button>
+        </div>
+      </div>`;
+  }
+
+  function updateUnldItemSummary(itemCard) {
+    if (!itemCard) return;
+    const sisa = Number(itemCard.getAttribute('data-sisa') || 0);
+    const satuan = itemCard.getAttribute('data-satuan') || '';
+    const allocRows = itemCard.querySelectorAll('[data-unld-alloc]');
+    let sum = 0;
+    allocRows.forEach(function (row, idx) {
+      sum += Number(row.querySelector('.unld-qty').value || 0);
+      const lbl = row.querySelector('label');
+      if (lbl) lbl.textContent = 'Lokator #' + (idx + 1) + ' — Qty Bongkar';
+      const delBtn = row.querySelector('.unld-del-btn');
+      if (delBtn) {
+        delBtn.classList.toggle('opacity-30', allocRows.length <= 1);
+        delBtn.classList.toggle('pointer-events-none', allocRows.length <= 1);
+      }
+    });
+    const badge = itemCard.querySelector('.unld-sum-badge');
+    if (badge) {
+      const diff = sum - sisa;
+      const cls = sum === 0
+        ? 'bg-slate-100 text-slate-600'
+        : (Math.abs(diff) < 1e-9 ? 'bg-emerald-100 text-emerald-800' : (diff < 0 ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'));
+      badge.className = 'unld-sum-badge px-2.5 py-1 rounded-full font-mono-data text-[11px] font-bold ' + cls;
+      badge.textContent = 'Diinput: ' + num(sum) + ' / Sisa PL: ' + num(sisa) + (satuan ? ' ' + satuan : '') + (allocRows.length > 1 ? ' (' + allocRows.length + ' lokator)' : '');
+    }
+  }
+
+  function recalcUnldItem(el) {
+    const card = el && el.closest('[data-unld-row]');
+    if (card) updateUnldItemSummary(card);
+  }
+
+  function addUnldSplit(btn) {
+    const card = btn && btn.closest('[data-unld-row]');
+    if (!card) return;
+    const detailId = card.getAttribute('data-unld-row');
+    const sisa = Number(card.getAttribute('data-sisa') || 0);
+    const listWrap = card.querySelector('.unld-alloc-list');
+    const st = global.WMSApp.state;
+    const loks = (st.masters.lokator || []).filter(function (l) { return String(l.Status || 'Aktif').trim().toLowerCase() === 'aktif'; });
+
+    let allocated = 0;
+    const usedLoks = {};
+    listWrap.querySelectorAll('[data-unld-alloc]').forEach(function (r) {
+      allocated += Number(r.querySelector('.unld-qty').value || 0);
+      const lk = r.querySelector('.unld-lok').value;
+      if (lk) usedLoks[lk] = true;
+    });
+    const rem = Math.max(0, Math.round((sisa - allocated) * 10000) / 10000);
+    const nextLokObj = loks.find(function (l) { return !usedLoks[l.Kode_Lokator]; }) || loks[0];
+    const nextLok = nextLokObj ? nextLokObj.Kode_Lokator : '';
+    const nextIdx = listWrap.querySelectorAll('[data-unld-alloc]').length + 1;
+
+    listWrap.insertAdjacentHTML('beforeend', buildUnldAllocRowHtml(detailId, loks, nextLok, rem, '', nextIdx, true));
+    updateUnldItemSummary(card);
+  }
+
+  function delUnldSplit(btn) {
+    const row = btn && btn.closest('[data-unld-alloc]');
+    const card = btn && btn.closest('[data-unld-row]');
+    if (!row || !card) return;
+    const all = card.querySelectorAll('[data-unld-alloc]');
+    if (all.length <= 1) return;
+    row.remove();
+    updateUnldItemSummary(card);
+  }
+
+  // Validasi Bongkar & Put-Away Lokator (Mendukung Multi-Lokator / Pecah Qty)
   function openUnloading(noPl) {
     const st = global.WMSApp.state;
     const targetPl = String(noPl === undefined || noPl === null ? '' : noPl).trim();
@@ -801,6 +906,7 @@
               <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white">${esc(hdr.Status_Bongkar)}</span>
             </div>
             <div class="text-xs text-slate-300 mt-1">Supplier: <strong>${esc(hdr.Supplier_Nama)}</strong> • PO Internal: <strong class="font-mono-data text-orange-300">${esc(hdr.No_PO_Internal)}</strong></div>
+            <div class="text-[11px] text-orange-200 mt-1">💡 Tip: Klik <strong>+ Pecah Lokator</strong> pada item bila 1 jenis barang perlu dibagi ke beberapa lokator rak berbeda.</div>
           </div>
           <div class="flex gap-2">
             <button onclick="WMSViewsOps.fillAllAktual()" class="h-10 px-3.5 rounded-lg bg-inverse-surface hover:bg-slate-700 text-white text-xs font-bold">Auto-Isi Aktual = Sisa PL</button>
@@ -823,39 +929,31 @@
         <form onsubmit="WMSViewsOps.submitUnloading(event,'${esc(hdr.No_Packinglist)}')" class="space-y-3">
           ${dets.map(function (d) {
             const sisa = Math.max(0, Number(d.Qty_Packinglist) - Number(d.Qty_Aktual_Bongkar || 0));
+            const defLokObj = (d.Remark === 'Allowance' ? loks.find(function (l) { return l.Tipe_Lokator === 'Allowance'; }) : null) || loks[0];
+            const defLok = defLokObj ? defLokObj.Kode_Lokator : '';
             return `
-              <div class="wms-card p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center" data-unld-row="${esc(d.PL_Detail_ID)}">
-                <div class="lg:col-span-5">
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="font-mono-data font-bold text-sm text-on-surface">${esc(d.Kode_Barang)}</span>
-                    <span class="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold">${esc(d.Brand)}</span>
-                    <span class="px-2 py-0.5 rounded bg-slate-100 font-mono-data text-[10px]">${esc(d.No_PO_Internal)}</span>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${d.Remark === 'Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}">${esc(d.Remark || 'Bulk')}</span>
+              <div class="wms-card p-4 space-y-3" data-unld-row="${esc(d.PL_Detail_ID)}" data-sisa="${sisa}" data-satuan="${esc(d.Satuan || '')}">
+                <div class="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-border-table">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-mono-data font-bold text-sm text-on-surface">${esc(d.Kode_Barang)}</span>
+                      <span class="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold">${esc(d.Brand)}</span>
+                      <span class="px-2 py-0.5 rounded bg-slate-100 font-mono-data text-[10px]">${esc(d.No_PO_Internal)}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${d.Remark === 'Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}">${esc(d.Remark || 'Bulk')}</span>
+                    </div>
+                    <div class="text-xs text-on-surface mt-1 font-medium">${esc(d.Deskripsi)}${d.Nama_Mandarin ? ' <span class="text-sky-700 font-semibold">(' + esc(d.Nama_Mandarin) + ')</span>' : ''} — <strong>${esc(d.Ukuran)} / ${esc(d.Warna)}</strong>${d.Kemasan !== undefined && d.Kemasan !== '' ? ' • Jml Kemasan: <strong class="font-mono-data">' + num(d.Kemasan) + '</strong>' : ''}</div>
+                    <div class="text-[11px] font-mono-data text-on-surface-variant mt-0.5">Qty PL: <strong>${num(d.Qty_Packinglist)} ${esc(d.Satuan)}</strong> • Sudah Bongkar: <strong>${num(d.Qty_Aktual_Bongkar)}</strong> • Harga: <strong class="text-emerald-700">${rp(d.Harga_Satuan)}</strong></div>
                   </div>
-                  <div class="text-xs text-on-surface mt-1 font-medium">${esc(d.Deskripsi)}${d.Nama_Mandarin ? ' <span class="text-sky-700 font-semibold">(' + esc(d.Nama_Mandarin) + ')</span>' : ''} — <strong>${esc(d.Ukuran)} / ${esc(d.Warna)}</strong>${d.Kemasan !== undefined && d.Kemasan !== '' ? ' • Jml Kemasan: <strong class="font-mono-data">' + num(d.Kemasan) + '</strong>' : ''}</div>
-                  <div class="text-[11px] font-mono-data text-on-surface-variant mt-0.5">Qty PL: <strong>${num(d.Qty_Packinglist)} ${esc(d.Satuan)}</strong> • Sudah Bongkar: <strong>${num(d.Qty_Aktual_Bongkar)}</strong> • Harga: <strong class="text-emerald-700">${rp(d.Harga_Satuan)}</strong></div>
-                </div>
-                <div class="lg:col-span-2">
-                  <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Qty Aktual Bongkar</label>
-                  <input type="number" min="0" step="any" value="${sisa}" data-sisa="${sisa}" class="unld-qty w-full h-11 rounded-lg border-2 border-primary-container font-mono-data font-bold text-sm" />
-                </div>
-                <div class="lg:col-span-3">
-                  <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lokator Penempatan *</label>
-                  <div class="flex gap-1.5">
-                    <select class="unld-lok flex-1 h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold" required>
-                      ${loks.length ? loks.map(function (l) {
-                        const sel = d.Remark === 'Allowance' && l.Tipe_Lokator === 'Allowance' ? 'selected' : '';
-                        return `<option value="${esc(l.Kode_Lokator)}" ${sel}>${esc(l.Kode_Lokator)} (${esc(l.Tipe_Lokator)})</option>`;
-                      }).join('') : '<option value="">-- Belum ada lokator aktif --</option>'}
-                    </select>
-                    <button type="button" onclick="WMSViewsOps.scanLocatorForRow(this)" class="h-11 w-11 rounded-lg bg-slate-100 hover:bg-orange-100 flex items-center justify-center shrink-0" title="Scan QR Lokator">
-                      <span class="material-symbols-outlined text-[20px]">qr_code_scanner</span>
+                  <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                    <span class="unld-sum-badge px-2.5 py-1 rounded-full font-mono-data text-[11px] font-bold ${sisa > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">Diinput: ${num(sisa)} / Sisa PL: ${num(sisa)} ${esc(d.Satuan || '')}</span>
+                    <button type="button" onclick="WMSViewsOps.addUnldSplit(this)" class="h-8 px-3 rounded-lg bg-orange-50 border border-secondary-container text-secondary-container hover:bg-secondary-container hover:text-white font-bold text-[11px] flex items-center gap-1 transition-colors">
+                      <span class="material-symbols-outlined text-[15px]">call_split</span>
+                      <span>+ Pecah Lokator</span>
                     </button>
                   </div>
                 </div>
-                <div class="lg:col-span-2">
-                  <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Catatan Selisih</label>
-                  <input type="text" placeholder="Opsional..." class="unld-note w-full h-11 rounded-lg border-border-structural text-xs" />
+                <div class="unld-alloc-list space-y-2">
+                  ${buildUnldAllocRowHtml(d.PL_Detail_ID, loks, defLok, sisa, '', 1, false)}
                 </div>
               </div>`;
           }).join('')}
@@ -878,7 +976,24 @@
   }
 
   function fillAllAktual() {
-    document.querySelectorAll('.unld-qty').forEach(function (inp) { inp.value = inp.getAttribute('data-sisa'); });
+    document.querySelectorAll('[data-unld-row]').forEach(function (card) {
+      const sisa = Number(card.getAttribute('data-sisa') || 0);
+      const inputs = card.querySelectorAll('.unld-qty');
+      if (!inputs.length) return;
+      if (inputs.length === 1) {
+        inputs[0].value = sisa;
+      } else {
+        let sum = 0;
+        inputs.forEach(function (inp) { sum += Number(inp.value || 0); });
+        if (sum === 0) {
+          inputs[0].value = sisa;
+        } else if (sum < sisa) {
+          const last = inputs[inputs.length - 1];
+          last.value = Math.round((Number(last.value || 0) + (sisa - sum)) * 10000) / 10000;
+        }
+      }
+      updateUnldItemSummary(card);
+    });
   }
 
   function scanLocatorForRow(btn) {
@@ -892,18 +1007,25 @@
     });
   }
 
+  function printValidatedLotByIdx(idx) {
+    const lot = _lastValidatedLots[idx];
+    if (!lot || !global.StrukUI) return;
+    global.WMSApp.closeModal();
+    global.StrukUI.cetakLabelLot(lot);
+  }
+
   async function submitUnloading(e, noPl) {
     e.preventDefault();
     const form = e.target;
     const lines = [];
     let missingLok = false;
-    document.querySelectorAll('[data-unld-row]').forEach(function (row) {
+    document.querySelectorAll('[data-unld-alloc]').forEach(function (row) {
       const qty = Number(row.querySelector('.unld-qty').value || 0);
       if (qty > 0) {
         const lok = row.querySelector('.unld-lok').value;
         if (!lok) missingLok = true;
         lines.push({
-          PL_Detail_ID: row.getAttribute('data-unld-row'),
+          PL_Detail_ID: row.getAttribute('data-unld-alloc'),
           Qty_Aktual_Input: qty,
           Kode_Lokator_Tujuan: lok,
           Catatan: row.querySelector('.unld-note').value
@@ -922,15 +1044,27 @@
       await global.WMSApp.refreshData(true);
 
       const lots = (res.data && res.data.lots) || [];
+      _lastValidatedLots = lots;
       global.WMSApp.openModal(`
-        <div class="p-6 text-center space-y-4">
+        <div class="p-6 text-center space-y-4 overflow-y-auto">
           <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center"><span class="material-symbols-outlined text-[34px]">verified</span></div>
           <div>
             <h3 class="font-bold text-base text-on-surface">Stok Resmi Diakui (${esc(res.data.No_Terima)})</h3>
-            <p class="text-xs text-on-surface-variant mt-1">${lots.length} lot material telah ditempatkan ke lokator. Anda dapat langsung mencetak Label Barcode Lot atau Report Penerimaan Packinglist.</p>
+            <p class="text-xs text-on-surface-variant mt-1">${lots.length} alokasi lot material telah ditempatkan ke lokator. Anda dapat mencetak Label Barcode masing-masing lokator atau Report Penerimaan Packinglist.</p>
           </div>
+          ${lots.length ? `
+          <div class="text-left max-h-48 overflow-y-auto space-y-1.5 bg-slate-50 p-3 rounded-lg border border-border-table">
+            ${lots.map(function (lt, i) {
+              return `<div class="flex items-center justify-between gap-2 bg-white px-2.5 py-2 rounded border border-border-table text-xs">
+                <div class="min-w-0">
+                  <div class="font-mono-data font-bold text-on-surface truncate">${esc(lt.Kode_Lokator)} • ${esc(lt.Kode_Barang)}</div>
+                  <div class="text-[10px] text-on-surface-variant truncate">${esc(lt.Deskripsi || '')} — Saldo: <strong class="font-mono-data text-emerald-700">${num(lt.Qty_Saldo)} ${esc(lt.Satuan || '')}</strong></div>
+                </div>
+                <button type="button" onclick="WMSViewsOps.printValidatedLotByIdx(${i})" class="h-8 px-2.5 rounded-lg bg-secondary-container text-white font-bold text-[11px] shrink-0 flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">barcode</span>Label</button>
+              </div>`;
+            }).join('')}
+          </div>` : ''}
           <div class="flex flex-col sm:flex-row gap-2 justify-center">
-            ${lots[0] ? `<button onclick='WMSApp.closeModal();StrukUI.cetakLabelLot(${JSON.stringify(lots[0]).replace(/'/g, "&#39;")})' class="h-11 px-4 rounded-lg bg-secondary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">barcode</span>Cetak Barcode Lot</button>` : ''}
             <button onclick="WMSApp.closeModal();WMSApp.openReport('packinglist','${esc(noPl)}')" class="h-11 px-4 rounded-lg bg-primary-container text-white font-bold text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>Report Penerimaan PDF</button>
             <button onclick="WMSApp.closeModal();WMSApp.go('packinglist')" class="h-11 px-4 rounded-lg border border-border-structural text-xs font-bold">Selesai</button>
           </div>
@@ -1552,8 +1686,12 @@
     delPlRow: delPlRow,
     submitPackinglist: submitPackinglist,
     openUnloading: openUnloading,
+    addUnldSplit: addUnldSplit,
+    delUnldSplit: delUnldSplit,
+    recalcUnldItem: recalcUnldItem,
     fillAllAktual: fillAllAktual,
     scanLocatorForRow: scanLocatorForRow,
+    printValidatedLotByIdx: printValidatedLotByIdx,
     submitUnloading: submitUnloading,
     renderOutbound: renderOutbound,
     setOutboundTab: setOutboundTab,

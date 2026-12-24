@@ -234,8 +234,18 @@
       const dets = (st.packinglist.details || []).filter(function (d) { return sameKey(d.No_Packinglist, _selectedDocKey); });
       const masukMap = {};
       (st.transaksi.masuk || []).filter(function (m) { return sameKey(m.No_Packinglist, _selectedDocKey); }).forEach(function (m) {
-        masukMap[String(m.PL_Detail_ID)] = m.Kode_Lokator_Tujuan;
+        const key = String(m.PL_Detail_ID);
+        if (!masukMap[key]) masukMap[key] = {};
+        const lok = String(m.Kode_Lokator_Tujuan || '-');
+        masukMap[key][lok] = (masukMap[key][lok] || 0) + Number(m.Qty_Aktual || 0);
       });
+      function formatMasukLokators(detailId) {
+        const byLok = masukMap[String(detailId)];
+        if (!byLok) return '-';
+        const keys = Object.keys(byLok);
+        if (keys.length === 1) return keys[0];
+        return keys.map(function (k) { return k + ' (' + num(byLok[k]) + ')'; }).join(', ');
+      }
       return {
         tplId: 'TPL-RCV-PL',
         title: 'LAPORAN PENERIMAAN MATERIAL PER PACKINGLIST',
@@ -254,7 +264,7 @@
             d.Kode_Barang,
             d.Brand + ' — ' + d.Deskripsi + (d.Nama_Mandarin ? ' [' + d.Nama_Mandarin + ']' : '') + ' (' + d.Ukuran + ' / ' + d.Warna + ')',
             (d.Kemasan || '-') + ' / ' + (d.Remark || 'Bulk'),
-            masukMap[d.PL_Detail_ID] || '-',
+            formatMasukLokators(d.PL_Detail_ID),
             num(d.Qty_Packinglist) + ' ' + (d.Satuan || ''),
             num(d.Qty_Aktual_Bongkar),
             (Number(d.Selisih) > 0 ? '+' : '') + num(d.Selisih),
