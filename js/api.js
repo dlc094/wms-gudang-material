@@ -553,6 +553,9 @@
         const d = db.packinglist.details.find(function (x) { return x.PL_Detail_ID === ln.PL_Detail_ID; });
         const qAdd = Number(ln.Qty_Aktual_Input || 0);
         if (!d || qAdd <= 0) return;
+        const kAdd = (ln.Kemasan !== undefined && ln.Kemasan !== '' && ln.Kemasan !== null)
+          ? Number(ln.Kemasan || 0)
+          : Number(d.Kemasan || 0);
         d.Qty_Aktual_Bongkar = Number(d.Qty_Aktual_Bongkar || 0) + qAdd;
         d.Selisih = d.Qty_Aktual_Bongkar - Number(d.Qty_Packinglist || 0);
         d.Status_Item = d.Qty_Aktual_Bongkar >= Number(d.Qty_Packinglist || 0) ? 'Selesai' : 'Parsial';
@@ -563,6 +566,7 @@
         });
         if (lot) {
           lot.Qty_Saldo = Number(lot.Qty_Saldo) + qAdd;
+          lot.Kemasan = Number(lot.Kemasan || 0) + kAdd;
           lot.No_Packinglist = noPl;
           lot.Harga_Satuan = Number(d.Harga_Satuan || 0);
           lot.Updated_At = new Date().toISOString();
@@ -571,7 +575,7 @@
             ID_Stok: rndId('LOT'), Kode_Lokator: ln.Kode_Lokator_Tujuan, Tipe_Lokator: lokObj.Tipe_Lokator,
             No_PO_Internal: d.No_PO_Internal, No_Packinglist: noPl, Brand: d.Brand, Deskripsi: d.Deskripsi,
             Nama_Mandarin: d.Nama_Mandarin || '', Kode_Barang: d.Kode_Barang, Ukuran: d.Ukuran, Warna: d.Warna,
-            Kemasan: d.Kemasan || '', Remark: d.Remark || 'Bulk', Satuan: d.Satuan || 'PCS',
+            Kemasan: kAdd, Remark: d.Remark || 'Bulk', Satuan: d.Satuan || 'PCS',
             Qty_Saldo: qAdd, Harga_Satuan: Number(d.Harga_Satuan || 0), Mata_Uang: hdr.Mata_Uang || 'IDR',
             Sumber_Masuk: 'Packinglist', Updated_At: new Date().toISOString()
           };

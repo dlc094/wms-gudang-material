@@ -775,7 +775,7 @@
     }
   }
 
-  function buildUnldAllocRowHtml(detailId, loks, defaultLok, qtyVal, noteVal, rowIdx, canDelete) {
+  function buildUnldAllocRowHtml(detailId, loks, defaultLok, qtyVal, kemasanVal, noteVal, rowIdx, canDelete) {
     const lokOptsHtml = loks.length
       ? loks.map(function (l) {
           const sel = sameKey(l.Kode_Lokator, defaultLok) ? 'selected' : '';
@@ -785,11 +785,15 @@
 
     return `
       <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-2.5 rounded-lg bg-slate-50 border border-border-table" data-unld-alloc="${esc(detailId)}">
-        <div class="sm:col-span-3">
-          <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lokator #${rowIdx} — Qty Bongkar</label>
+        <div class="sm:col-span-2">
+          <label class="unld-qty-lbl block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lokator #${rowIdx} — Qty</label>
           <input type="number" min="0" step="any" value="${qtyVal}" oninput="WMSViewsOps.recalcUnldItem(this)" class="unld-qty w-full h-10 rounded-lg border-2 border-primary-container font-mono-data font-bold text-sm" />
         </div>
-        <div class="sm:col-span-5">
+        <div class="sm:col-span-2">
+          <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Jml Kemasan</label>
+          <input type="number" min="0" step="any" value="${kemasanVal}" oninput="WMSViewsOps.recalcUnldItem(this)" class="unld-kemasan w-full h-10 rounded-lg border-border-structural font-mono-data font-bold text-sm" />
+        </div>
+        <div class="sm:col-span-4">
           <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lokator Penempatan *</label>
           <div class="flex gap-1.5">
             <select class="unld-lok flex-1 h-10 rounded-lg border-border-structural font-mono-data text-xs font-bold" required>
@@ -815,13 +819,17 @@
   function updateUnldItemSummary(itemCard) {
     if (!itemCard) return;
     const sisa = Number(itemCard.getAttribute('data-sisa') || 0);
+    const targetKem = Number(itemCard.getAttribute('data-kemasan') || 0);
     const satuan = itemCard.getAttribute('data-satuan') || '';
     const allocRows = itemCard.querySelectorAll('[data-unld-alloc]');
     let sum = 0;
+    let sumKem = 0;
     allocRows.forEach(function (row, idx) {
       sum += Number(row.querySelector('.unld-qty').value || 0);
-      const lbl = row.querySelector('label');
-      if (lbl) lbl.textContent = 'Lokator #' + (idx + 1) + ' — Qty Bongkar';
+      const kemInp = row.querySelector('.unld-kemasan');
+      if (kemInp) sumKem += Number(kemInp.value || 0);
+      const lbl = row.querySelector('.unld-qty-lbl');
+      if (lbl) lbl.textContent = 'Lokator #' + (idx + 1) + ' — Qty';
       const delBtn = row.querySelector('.unld-del-btn');
       if (delBtn) {
         delBtn.classList.toggle('opacity-30', allocRows.length <= 1);
@@ -835,7 +843,8 @@
         ? 'bg-slate-100 text-slate-600'
         : (Math.abs(diff) < 1e-9 ? 'bg-emerald-100 text-emerald-800' : (diff < 0 ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'));
       badge.className = 'unld-sum-badge px-2.5 py-1 rounded-full font-mono-data text-[11px] font-bold ' + cls;
-      badge.textContent = 'Diinput: ' + num(sum) + ' / Sisa PL: ' + num(sisa) + (satuan ? ' ' + satuan : '') + (allocRows.length > 1 ? ' (' + allocRows.length + ' lokator)' : '');
+      const kemText = targetKem > 0 || sumKem > 0 ? ' • Kemasan: ' + num(sumKem) + (targetKem > 0 ? '/' + num(targetKem) : '') : '';
+      badge.textContent = 'Qty: ' + num(sum) + '/' + num(sisa) + (satuan ? ' ' + satuan : '') + kemText + (allocRows.length > 1 ? ' (' + allocRows.length + ' lokator)' : '');
     }
   }
 
@@ -849,23 +858,28 @@
     if (!card) return;
     const detailId = card.getAttribute('data-unld-row');
     const sisa = Number(card.getAttribute('data-sisa') || 0);
+    const targetKem = Number(card.getAttribute('data-kemasan') || 0);
     const listWrap = card.querySelector('.unld-alloc-list');
     const st = global.WMSApp.state;
     const loks = (st.masters.lokator || []).filter(function (l) { return String(l.Status || 'Aktif').trim().toLowerCase() === 'aktif'; });
 
     let allocated = 0;
+    let allocatedKem = 0;
     const usedLoks = {};
     listWrap.querySelectorAll('[data-unld-alloc]').forEach(function (r) {
       allocated += Number(r.querySelector('.unld-qty').value || 0);
+      const kemInp = r.querySelector('.unld-kemasan');
+      if (kemInp) allocatedKem += Number(kemInp.value || 0);
       const lk = r.querySelector('.unld-lok').value;
       if (lk) usedLoks[lk] = true;
     });
     const rem = Math.max(0, Math.round((sisa - allocated) * 10000) / 10000);
+    const remKem = Math.max(0, Math.round((targetKem - allocatedKem) * 10000) / 10000);
     const nextLokObj = loks.find(function (l) { return !usedLoks[l.Kode_Lokator]; }) || loks[0];
     const nextLok = nextLokObj ? nextLokObj.Kode_Lokator : '';
     const nextIdx = listWrap.querySelectorAll('[data-unld-alloc]').length + 1;
 
-    listWrap.insertAdjacentHTML('beforeend', buildUnldAllocRowHtml(detailId, loks, nextLok, rem, '', nextIdx, true));
+    listWrap.insertAdjacentHTML('beforeend', buildUnldAllocRowHtml(detailId, loks, nextLok, rem, remKem, '', nextIdx, true));
     updateUnldItemSummary(card);
   }
 
@@ -929,10 +943,15 @@
         <form onsubmit="WMSViewsOps.submitUnloading(event,'${esc(hdr.No_Packinglist)}')" class="space-y-3">
           ${dets.map(function (d) {
             const sisa = Math.max(0, Number(d.Qty_Packinglist) - Number(d.Qty_Aktual_Bongkar || 0));
+            const totalKem = Number(d.Kemasan || 0);
+            const sisaKem = Number(d.Qty_Aktual_Bongkar || 0) <= 0
+              ? totalKem
+              : (Number(d.Qty_Packinglist || 0) > 0 ? Math.round((sisa / Number(d.Qty_Packinglist)) * totalKem) : 0);
             const defLokObj = (d.Remark === 'Allowance' ? loks.find(function (l) { return l.Tipe_Lokator === 'Allowance'; }) : null) || loks[0];
             const defLok = defLokObj ? defLokObj.Kode_Lokator : '';
+            const kemBadge = totalKem > 0 ? ' • Kemasan: ' + num(sisaKem) + '/' + num(sisaKem) : '';
             return `
-              <div class="wms-card p-4 space-y-3" data-unld-row="${esc(d.PL_Detail_ID)}" data-sisa="${sisa}" data-satuan="${esc(d.Satuan || '')}">
+              <div class="wms-card p-4 space-y-3" data-unld-row="${esc(d.PL_Detail_ID)}" data-sisa="${sisa}" data-kemasan="${sisaKem}" data-satuan="${esc(d.Satuan || '')}">
                 <div class="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-border-table">
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-1.5 flex-wrap">
@@ -945,7 +964,7 @@
                     <div class="text-[11px] font-mono-data text-on-surface-variant mt-0.5">Qty PL: <strong>${num(d.Qty_Packinglist)} ${esc(d.Satuan)}</strong> • Sudah Bongkar: <strong>${num(d.Qty_Aktual_Bongkar)}</strong> • Harga: <strong class="text-emerald-700">${rp(d.Harga_Satuan)}</strong></div>
                   </div>
                   <div class="flex items-center gap-2 shrink-0 flex-wrap">
-                    <span class="unld-sum-badge px-2.5 py-1 rounded-full font-mono-data text-[11px] font-bold ${sisa > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">Diinput: ${num(sisa)} / Sisa PL: ${num(sisa)} ${esc(d.Satuan || '')}</span>
+                    <span class="unld-sum-badge px-2.5 py-1 rounded-full font-mono-data text-[11px] font-bold ${sisa > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">Qty: ${num(sisa)}/${num(sisa)} ${esc(d.Satuan || '')}${kemBadge}</span>
                     <button type="button" onclick="WMSViewsOps.addUnldSplit(this)" class="h-8 px-3 rounded-lg bg-orange-50 border border-secondary-container text-secondary-container hover:bg-secondary-container hover:text-white font-bold text-[11px] flex items-center gap-1 transition-colors">
                       <span class="material-symbols-outlined text-[15px]">call_split</span>
                       <span>+ Pecah Lokator</span>
@@ -953,7 +972,7 @@
                   </div>
                 </div>
                 <div class="unld-alloc-list space-y-2">
-                  ${buildUnldAllocRowHtml(d.PL_Detail_ID, loks, defLok, sisa, '', 1, false)}
+                  ${buildUnldAllocRowHtml(d.PL_Detail_ID, loks, defLok, sisa, sisaKem, '', 1, false)}
                 </div>
               </div>`;
           }).join('')}
@@ -978,10 +997,13 @@
   function fillAllAktual() {
     document.querySelectorAll('[data-unld-row]').forEach(function (card) {
       const sisa = Number(card.getAttribute('data-sisa') || 0);
+      const targetKem = Number(card.getAttribute('data-kemasan') || 0);
       const inputs = card.querySelectorAll('.unld-qty');
+      const kemInputs = card.querySelectorAll('.unld-kemasan');
       if (!inputs.length) return;
       if (inputs.length === 1) {
         inputs[0].value = sisa;
+        if (kemInputs[0]) kemInputs[0].value = targetKem;
       } else {
         let sum = 0;
         inputs.forEach(function (inp) { sum += Number(inp.value || 0); });
@@ -990,6 +1012,14 @@
         } else if (sum < sisa) {
           const last = inputs[inputs.length - 1];
           last.value = Math.round((Number(last.value || 0) + (sisa - sum)) * 10000) / 10000;
+        }
+        let sumKem = 0;
+        kemInputs.forEach(function (inp) { sumKem += Number(inp.value || 0); });
+        if (kemInputs.length && sumKem === 0) {
+          kemInputs[0].value = targetKem;
+        } else if (kemInputs.length && sumKem < targetKem) {
+          const lastK = kemInputs[kemInputs.length - 1];
+          lastK.value = Math.round((Number(lastK.value || 0) + (targetKem - sumKem)) * 10000) / 10000;
         }
       }
       updateUnldItemSummary(card);
@@ -1023,10 +1053,13 @@
       const qty = Number(row.querySelector('.unld-qty').value || 0);
       if (qty > 0) {
         const lok = row.querySelector('.unld-lok').value;
+        const kemEl = row.querySelector('.unld-kemasan');
+        const kem = kemEl ? Number(kemEl.value || 0) : 0;
         if (!lok) missingLok = true;
         lines.push({
           PL_Detail_ID: row.getAttribute('data-unld-alloc'),
           Qty_Aktual_Input: qty,
+          Kemasan: kem,
           Kode_Lokator_Tujuan: lok,
           Catatan: row.querySelector('.unld-note').value
         });
@@ -1058,7 +1091,7 @@
               return `<div class="flex items-center justify-between gap-2 bg-white px-2.5 py-2 rounded border border-border-table text-xs">
                 <div class="min-w-0">
                   <div class="font-mono-data font-bold text-on-surface truncate">${esc(lt.Kode_Lokator)} • ${esc(lt.Kode_Barang)}</div>
-                  <div class="text-[10px] text-on-surface-variant truncate">${esc(lt.Deskripsi || '')} — Saldo: <strong class="font-mono-data text-emerald-700">${num(lt.Qty_Saldo)} ${esc(lt.Satuan || '')}</strong></div>
+                  <div class="text-[10px] text-on-surface-variant truncate">${esc(lt.Deskripsi || '')} — Saldo: <strong class="font-mono-data text-emerald-700">${num(lt.Qty_Saldo)} ${esc(lt.Satuan || '')}</strong>${Number(lt.Kemasan || 0) > 0 ? ' • Kemasan: <strong class="font-mono-data">' + num(lt.Kemasan) + '</strong>' : ''}</div>
                 </div>
                 <button type="button" onclick="WMSViewsOps.printValidatedLotByIdx(${i})" class="h-8 px-2.5 rounded-lg bg-secondary-container text-white font-bold text-[11px] shrink-0 flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">barcode</span>Label</button>
               </div>`;
