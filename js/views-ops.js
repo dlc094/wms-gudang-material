@@ -1995,7 +1995,7 @@
                   <td class="px-4 py-2.5"><span class="font-mono-data font-bold">${esc(r.Kode_Barang)}</span> (${esc(r.Kode_Lokator_Asal)})<div class="text-[10px] text-slate-500">${esc(r.No_PO_Internal)} • ${esc(r.Ukuran)}/${esc(r.Warna)}</div></td>
                   <td class="px-4 py-2.5 font-mono-data text-right font-bold text-secondary-container">${num(r.Qty_Keluar)} ${esc(r.Satuan)}</td>
                   <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
-                    ${owner ? `<button onclick='WMSViewsOps.openEditOutboundModal(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button>` : ''}
+                    ${owner ? `<button onclick='WMSViewsOps.openEditOutboundModal(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button><button onclick='WMSViewsOps.openCancelOutboundModal(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg bg-red-50 border border-red-300 text-red-700 hover:bg-red-100 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">cancel</span>Cancel</button>` : ''}
                     <button onclick="WMSApp.openReport('outbound','${esc(r.No_Slip_Keluar)}')" class="h-8 px-2.5 rounded-lg border border-primary-container text-primary-container font-bold text-[11px]">PDF A4</button>
                   </td>
                 </tr>`;
@@ -2048,6 +2048,100 @@
     global.WMSApp.toast(res.message, 'success');
     await global.WMSApp.refreshData(true);
     renderOutbound();
+  }
+
+  function openCancelOutboundModal(row) {
+    if (!isOwnerUser()) {
+      global.WMSApp.toast('Hanya Owner yang dapat membatalkan transaksi pengeluaran.', 'error');
+      return;
+    }
+    const allSlipRows = (global.WMSApp.state.transaksi.keluar || []).filter(function (x) {
+      return sameKey(x.No_Slip_Keluar, row.No_Slip_Keluar);
+    });
+    const multiCount = allSlipRows.length;
+    const totalSlipQty = allSlipRows.reduce(function (a, b) { return a + Number(b.Qty_Keluar || 0); }, 0);
+
+    global.WMSApp.openModal(`
+      <div class="px-5 py-4 bg-semantic-crimson text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[20px]">cancel</span>
+          <div>
+            <h3 class="font-bold text-sm">Cancel Transaksi Pengeluaran (Owner)</h3>
+            <p class="text-[11px] text-red-100 font-mono-data">${esc(row.No_Slip_Keluar)} • ${esc(row.Tujuan_Produksi)}</p>
+          </div>
+        </div>
+        <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form onsubmit="WMSViewsOps.submitCancelOutbound(event,'${esc(row.No_Slip_Keluar)}','${esc(row.ID_Stok)}')" class="p-5 space-y-4">
+        <div class="p-3.5 rounded-xl bg-red-50 border border-red-200 space-y-1.5 text-xs">
+          <div class="font-bold text-red-900 flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">restore</span>
+            <span>Saldo stok akan otomatis dikembalikan ke lokator asal</span>
+          </div>
+          <div class="text-on-surface font-mono-data">
+            Material: <strong>${esc(row.Kode_Barang)}</strong> (${esc(row.No_PO_Internal || '-')})
+          </div>
+          <div class="text-on-surface-variant">
+            ${esc(row.Brand || '')}${row.Deskripsi ? ' — ' + esc(row.Deskripsi) : ''} • ${esc(row.Ukuran || '-')} / <strong>${esc(row.Warna || '-')}</strong>
+          </div>
+          <div class="text-on-surface-variant">
+            Lokator Asal: <strong class="font-mono-data text-on-surface">${esc(row.Kode_Lokator_Asal)}</strong> • Qty Dikembalikan: <strong class="font-mono-data text-emerald-700">+${num(row.Qty_Keluar)} ${esc(row.Satuan)}</strong>
+          </div>
+        </div>
+
+        ${multiCount > 1 ? `
+        <div class="space-y-2">
+          <label class="block text-xs font-bold text-on-surface">Cakupan Pembatalan (Slip ini memiliki ${multiCount} item)</label>
+          <label class="flex items-start gap-2 p-2.5 rounded-lg border border-border-structural bg-white cursor-pointer text-xs">
+            <input type="radio" name="cancelScope" value="item" checked class="mt-0.5 text-semantic-crimson" />
+            <span><strong>Hanya item ini saja</strong> (1 baris — kembalikan +${num(row.Qty_Keluar)} ${esc(row.Satuan)})</span>
+          </label>
+          <label class="flex items-start gap-2 p-2.5 rounded-lg border border-red-200 bg-red-50/40 cursor-pointer text-xs">
+            <input type="radio" name="cancelScope" value="slip" class="mt-0.5 text-semantic-crimson" />
+            <span><strong>Seluruh Slip ${esc(row.No_Slip_Keluar)}</strong> (${multiCount} item sekaligus — total +${num(totalSlipQty)})</span>
+          </label>
+        </div>` : ''}
+
+        <div>
+          <label class="block text-xs font-bold mb-1">Alasan Pembatalan * <span class="font-normal text-on-surface-variant">(tercatat di Audit Log)</span></label>
+          <input name="Alasan" required type="text" placeholder="Contoh: Salah pilih line produksi / salah input qty / batal produksi..." class="w-full h-10 rounded-lg border-border-structural text-xs" />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-border-table">
+          <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Tutup</button>
+          <button type="submit" class="h-10 px-5 rounded-lg bg-semantic-crimson hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">delete_sweep</span>Ya, Batalkan &amp; Kembalikan Stok
+          </button>
+        </div>
+      </form>`, 'max-w-md');
+  }
+
+  async function submitCancelOutbound(e, noSlip, idStok) {
+    e.preventDefault();
+    const form = e.target;
+    const fd = new FormData(form);
+    const alasan = String(fd.get('Alasan') || '').trim();
+    const cancelAllSlip = fd.get('cancelScope') === 'slip';
+    if (!alasan) { global.WMSApp.toast('Alasan pembatalan wajib diisi.', 'warning'); return; }
+
+    setSubmitBusy(form, true, 'Membatalkan & Mengembalikan Stok...');
+    try {
+      const res = await global.WMSApi.call('outbound.cancel', {
+        No_Slip_Keluar: noSlip,
+        ID_Stok: idStok,
+        cancelAllSlip: cancelAllSlip,
+        Alasan: alasan
+      });
+      if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+      global.WMSApp.closeModal();
+      global.WMSApp.toast(res.message, 'success');
+      await global.WMSApp.refreshData(true);
+      renderOutbound();
+    } catch (err) {
+      global.WMSApp.toast('Gagal membatalkan transaksi: ' + err.message, 'error');
+    } finally {
+      setSubmitBusy(form, false);
+    }
   }
 
   function setOutboundTab(t) { syncOutboundForm(); _outboundTab = t; renderOutbound(); }
@@ -3557,6 +3651,8 @@
     submitOutbound: submitOutbound,
     openEditOutboundModal: openEditOutboundModal,
     submitEditOutbound: submitEditOutbound,
+    openCancelOutboundModal: openCancelOutboundModal,
+    submitCancelOutbound: submitCancelOutbound,
     renderRetur: renderRetur,
     setReturTab: setReturTab,
     setReturMode: setReturMode,

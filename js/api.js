@@ -869,6 +869,96 @@
       return { success: true, data: { No_Slip_Keluar: noSlip, Tanggal_Keluar: nowIso, Tujuan_Produksi: data.Tujuan_Produksi, Nama_Peminta: data.Nama_Peminta, Nama_Penyiap: data.Nama_Penyiap, items: outItems }, message: 'Pengeluaran tersimpan (' + noSlip + ')' };
     }
 
+    if (action === 'outbound.update') {
+      if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit transaksi keluar.' };
+      const idx = db.transaksi.keluar.findIndex(function (r) { return r.No_Slip_Keluar === data.No_Slip_Keluar && r.ID_Stok === data.ID_Stok; });
+      if (idx === -1) return { success: false, message: 'Baris transaksi keluar tidak ditemukan.' };
+      const row = db.transaksi.keluar[idx];
+      const delta = Number(data.Qty_Keluar || 0) - Number(row.Qty_Keluar || 0);
+      if (delta !== 0) {
+        const lot = db.stok.find(function (s) { return s.ID_Stok === row.ID_Stok; });
+        if (lot) {
+          if (Number(lot.Qty_Saldo) - delta < 0) return { success: false, message: 'Saldo stok tidak mencukupi untuk penambahan qty keluar.' };
+          lot.Qty_Saldo = Number(lot.Qty_Saldo) - delta;
+          lot.Updated_At = new Date().toISOString();
+        }
+      }
+      row.Tujuan_Produksi = data.Tujuan_Produksi || row.Tujuan_Produksi;
+      row.Nama_Peminta = data.Nama_Peminta || row.Nama_Peminta;
+      row.Nama_Penyiap = data.Nama_Penyiap || row.Nama_Penyiap;
+      row.Qty_Keluar = Number(data.Qty_Keluar || row.Qty_Keluar);
+      row.Catatan = data.Catatan !== undefined ? data.Catatan : row.Catatan;
+      saveDemoDb(db);
+      return { success: true, data: row, message: 'Transaksi keluar ' + row.No_Slip_Keluar + ' berhasil diperbarui.' };
+    }
+
+    if (action === 'outbound.cancel') {
+      if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat membatalkan transaksi pengeluaran.' };
+      const noSlip = String(data.No_Slip_Keluar || '').trim();
+      const idStok = String(data.ID_Stok || '').trim();
+      const cancelAll = !!data.cancelAllSlip;
+      const alasan = String(data.Alasan || '').trim();
+      if (!noSlip || (!cancelAll && !idStok) || !alasan) return { success: false, message: 'Data pembatalan & alasan wajib diisi.' };
+
+      const matched = [];
+      const kept = [];
+      let pickedOne = false;
+      db.transaksi.keluar.forEach(function (r) {
+        const slipHit = String(r.No_Slip_Keluar || '').trim().toUpperCase() === noSlip.toUpperCase();
+        const lotHit = String(r.ID_Stok || '').trim().toUpperCase() === idStok.toUpperCase();
+        if (slipHit && (cancelAll || (!pickedOne && lotHit))) {
+          matched.push(r);
+          pickedOne = true;
+        } else {
+          kept.push(r);
+        }
+      });
+      if (!matched.length) return { success: false, message: 'Transaksi keluar "' + noSlip + '" tidak ditemukan.' };
+
+      for (let i = 0; i < matched.length; i++) {
+        const m = matched[i];
+        const hasRet = (db.transaksi.retur || []).some(function (r) {
+          return String(r.Alasan_Retur || '').toUpperCase().indexOf('[REF: ' + noSlip.toUpperCase() + ']') > -1
+            && String(r.Kode_Barang || '').toUpperCase() === String(m.Kode_Barang || '').toUpperCase()
+            && String(r.Warna || '').toUpperCase() === String(m.Warna || '').toUpperCase();
+        });
+        if (hasRet) return { success: false, message: 'Transaksi ' + noSlip + ' (' + m.Kode_Barang + ') sudah memiliki Retur Produksi terkait. Tidak dapat di-cancel agar saldo tidak ganda.' };
+      }
+
+      const nowIso = new Date().toISOString();
+      let totalRestored = 0;
+      matched.forEach(function (m) {
+        const q = Number(m.Qty_Keluar || 0);
+        totalRestored += q;
+        const lot = db.stok.find(function (s) { return s.ID_Stok === m.ID_Stok; });
+        if (lot) {
+          lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + q;
+          lot.Updated_At = nowIso;
+        } else {
+          db.stok.unshift({
+            ID_Stok: m.ID_Stok || rndId('LOT'), Kode_Lokator: m.Kode_Lokator_Asal || 'R-A01-01', Tipe_Lokator: 'Reguler',
+            No_PO_Internal: m.No_PO_Internal || '-', No_Packinglist: 'CANCEL-' + noSlip, Brand: m.Brand || '-',
+            Deskripsi: m.Deskripsi || m.Kode_Barang, Nama_Mandarin: '', Kode_Barang: m.Kode_Barang || '-',
+            Ukuran: m.Ukuran || '-', Warna: m.Warna || '-', Kemasan: 0, Remark: 'Bulk', Satuan: m.Satuan || 'PCS',
+            Qty_Saldo: q, Harga_Satuan: 0, Mata_Uang: 'IDR', Sumber_Masuk: 'Cancel_Outbound', Updated_At: nowIso
+          });
+        }
+      });
+
+      db.transaksi.keluar = kept;
+      db.audit.unshift({
+        Log_ID: rndId('LOG'), Timestamp: nowIso, User: user.username + ' (Owner)', Aksi: 'OWNER_CANCEL_OUTBOUND',
+        Target_Sheet: 'Transaksi_Keluar', Jumlah_Baris: matched.length,
+        Ringkasan: noSlip + ' (' + matched.length + ' item, +' + totalRestored + ') — Alasan: ' + alasan
+      });
+      saveDemoDb(db);
+      return {
+        success: true,
+        data: { No_Slip_Keluar: noSlip, cancelledCount: matched.length, restoredQty: totalRestored },
+        message: 'Transaksi keluar ' + noSlip + ' (' + matched.length + ' item) dibatalkan & saldo stok +' + totalRestored + ' dikembalikan ke lokator asal.'
+      };
+    }
+
     if (action === 'retur.create') {
       const noRet = rndId('RET');
       const nowIso = new Date().toISOString();
