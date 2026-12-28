@@ -18,6 +18,10 @@
   let _outboundTab = 'form';
   let _outboundForm = { tujuan: '', peminta: '', penyiap: '', catatan: '' };
   let _returTab = 'form';
+  let _returMode = 'outbound'; // 'outbound' (standar wajib) | 'owner_master' (darurat khusus Owner)
+  const _returPicker = { line: '', lineInput: '', poSlip: '', poSlipInput: '', q: '', limit: 50, openDrop: '', selectedKey: '' };
+  const _returMasterPicker = { q: '', selectedKode: '' };
+  let _returForm = { pengembali: '', penerima: '', lokTujuan: '', qty: '', kondisi: 'Baik', alasan: '', asalMaster: '', poMaster: '' };
   let _mutasiJenis = 'Pindah_Lokator';
   let _mutasiForm = { qty: '', lokTujuan: '', alasan: '' };
   let _plFilter = { q: '', sumber: '', status: '' };
@@ -702,6 +706,13 @@
         if (drop2) drop2.classList.add('hidden');
       }
     });
+    if (_returPicker.openDrop && activeComboId !== ('ret-' + _returPicker.openDrop)) {
+      _returPicker.openDrop = '';
+      const rd1 = document.getElementById('retLineDrop');
+      const rd2 = document.getElementById('retPoDrop');
+      if (rd1) rd1.classList.add('hidden');
+      if (rd2) rd2.classList.add('hidden');
+    }
   });
 
   function esc(s) {
@@ -2102,73 +2113,927 @@
   }
 
   // ==========================================================================
-  // 4. RETUR BARANG DARI PRODUKSI (+ OWNER EDIT)
+  // 4. RETUR BARANG DARI PRODUKSI (PILIH DARI RIWAYAT BARANG KELUAR + CAP QTY
+  //    + AUTO-LOKATOR + MODE DARURAT OWNER DARI MASTER MATERIAL)
   // ==========================================================================
+  function makeOutboundReturnKey(tx) {
+    return [
+      normText(tx.No_Slip_Keluar),
+      normText(tx.ID_Stok || ''),
+      normText(tx.Kode_Barang),
+      normText(tx.No_PO_Internal),
+      normText(tx.Ukuran),
+      normText(tx.Warna)
+    ].join('|');
+  }
+
+  function getOutboundReturnItems() {
+    const st = global.WMSApp.state;
+    const keluar = (st.transaksi && st.transaksi.keluar) || [];
+    const retur = (st.transaksi && st.transaksi.retur) || [];
+
+    // Hitung total qty yang sudah diretur per referensi slip + material
+    const returnedByRef = {};
+    retur.forEach(function (r) {
+      const alasan = String(r.Alasan_Retur || '');
+      const m = alasan.match(/\[Ref:\s*([^\]]+)\]/i);
+      if (!m) return;
+      const slipRef = normText(m[1]);
+      const matchKey = [
+        slipRef,
+        normText(r.Kode_Barang),
+        normText(r.No_PO_Internal),
+        normText(r.Ukuran),
+        normText(r.Warna)
+      ].join('|');
+      returnedByRef[matchKey] = (returnedByRef[matchKey] || 0) + Number(r.Qty_Retur || 0);
+    });
+
+    const seenKeyCount = {};
+    const items = keluar.map(function (tx) {
+      const baseKey = makeOutboundReturnKey(tx);
+      seenKeyCount[baseKey] = (seenKeyCount[baseKey] || 0) + 1;
+      const uniqueKey = seenKeyCount[baseKey] > 1 ? (baseKey + '#' + seenKeyCount[baseKey]) : baseKey;
+      const refMatchKey = [
+        normText(tx.No_Slip_Keluar),
+        normText(tx.Kode_Barang),
+        normText(tx.No_PO_Internal),
+        normText(tx.Ukuran),
+        normText(tx.Warna)
+      ].join('|');
+      const qtyDikirim = Number(tx.Qty_Keluar || 0);
+      const qtySudahRetur = Number(returnedByRef[refMatchKey] || 0);
+      const sisaRetur = Math.max(0, Math.round((qtyDikirim - qtySudahRetur) * 10000) / 10000);
+      return {
+        key: uniqueKey,
+        tx: tx,
+        qtyDikirim: qtyDikirim,
+        qtySudahRetur: qtySudahRetur,
+        sisaRetur: sisaRetur
+      };
+    });
+
+    // Item yang masih memiliki sisa retur tampil di atas; item yang sudah retur penuh di bawah
+    const avail = items.filter(function (x) { return x.sisaRetur > 0; });
+    const done = items.filter(function (x) { return x.sisaRetur <= 0; });
+    return avail.concat(done);
+  }
+
+  function resetReturPickerState() {
+    _returPicker.line = '';
+    _returPicker.lineInput = '';
+    _returPicker.poSlip = '';
+    _returPicker.poSlipInput = '';
+    _returPicker.q = '';
+    _returPicker.limit = 50;
+    _returPicker.openDrop = '';
+  }
+
+  function syncReturForm() {
+    const pg = document.getElementById('retPengembali');
+    const pn = document.getElementById('retPenerima');
+    const lk = document.getElementById('retLok');
+    const qt = document.getElementById('retQty');
+    const kd = document.getElementById('retKondisi');
+    const al = document.getElementById('retAlasan');
+    const am = document.getElementById('retMasterAsal');
+    const pm = document.getElementById('retMasterPo');
+    if (pg) _returForm.pengembali = pg.value;
+    if (pn) _returForm.penerima = pn.value;
+    if (lk) _returForm.lokTujuan = lk.value;
+    if (qt) _returForm.qty = qt.value;
+    if (kd) _returForm.kondisi = kd.value;
+    if (al) _returForm.alasan = al.value;
+    if (am) _returForm.asalMaster = am.value;
+    if (pm) _returForm.poMaster = pm.value;
+  }
+
+  function computeReturPickerData() {
+    const allItems = getOutboundReturnItems();
+    const p = _returPicker;
+
+    // 1. Kumpulkan Unit Produksi yang pernah menerima barang
+    const lineAgg = {};
+    allItems.forEach(function (it) {
+      const ln = String(it.tx.Tujuan_Produksi || '').trim();
+      const k = normText(ln);
+      if (!k) return;
+      if (!lineAgg[k]) lineAgg[k] = { line: ln, count: 0, availCount: 0, searchLower: ln.toLowerCase() };
+      lineAgg[k].count++;
+      if (it.sisaRetur > 0) lineAgg[k].availCount++;
+    });
+    const allLines = Object.keys(lineAgg).map(function (k) { return lineAgg[k]; }).sort(function (a, b) {
+      return a.line.localeCompare(b.line, 'id', { numeric: true, sensitivity: 'base' });
+    });
+
+    if (p.line && !lineAgg[normText(p.line)]) {
+      p.line = '';
+      p.lineInput = '';
+      const el = document.getElementById('retLineInput');
+      if (el) el.value = '';
+    }
+
+    // Filter Langkah 1: Unit Produksi
+    let afterLine = allItems;
+    const lineTokens = (!p.line && p.lineInput.trim()) ? tokenizeSearch(p.lineInput) : [];
+    if (p.line) {
+      const tLine = normText(p.line);
+      afterLine = allItems.filter(function (it) { return normText(it.tx.Tujuan_Produksi) === tLine; });
+    } else if (lineTokens.length) {
+      afterLine = allItems.filter(function (it) {
+        return matchesAllTokens(String(it.tx.Tujuan_Produksi || '').toLowerCase(), lineTokens);
+      });
+    }
+
+    // 2. Kumpulkan PO Internal yang tersedia pada Unit Produksi terpilih (Cascading)
+    const poAgg = {};
+    afterLine.forEach(function (it) {
+      const poVal = String(it.tx.No_PO_Internal || '').trim();
+      const k = normText(poVal);
+      if (!poAgg[k]) poAgg[k] = { po: poVal, count: 0, availCount: 0, brands: {}, slips: {}, searchLower: '' };
+      poAgg[k].count++;
+      if (it.sisaRetur > 0) poAgg[k].availCount++;
+      if (it.tx.Brand) poAgg[k].brands[String(it.tx.Brand).trim()] = true;
+      if (it.tx.No_Slip_Keluar) poAgg[k].slips[String(it.tx.No_Slip_Keluar).trim()] = true;
+    });
+    const availablePos = Object.keys(poAgg).map(function (k) {
+      const o = poAgg[k];
+      const brandStr = Object.keys(o.brands).slice(0, 3).join(', ');
+      const slipStr = Object.keys(o.slips).join(' ');
+      return {
+        po: o.po,
+        count: o.count,
+        availCount: o.availCount,
+        brands: brandStr,
+        searchLower: [o.po, brandStr, slipStr].join(' ').toLowerCase()
+      };
+    }).sort(function (a, b) {
+      return a.po.localeCompare(b.po, 'id', { numeric: true, sensitivity: 'base' });
+    });
+
+    if (p.poSlip && !poAgg[normText(p.poSlip)]) {
+      p.poSlip = '';
+      p.poSlipInput = '';
+      const el = document.getElementById('retPoInput');
+      if (el) el.value = '';
+    }
+
+    // Filter Langkah 2: PO Internal / No. Slip
+    let afterPo = afterLine;
+    const poTokens = (!p.poSlip && p.poSlipInput.trim()) ? tokenizeSearch(p.poSlipInput) : [];
+    if (p.poSlip) {
+      const tPo = normText(p.poSlip);
+      afterPo = afterLine.filter(function (it) { return normText(it.tx.No_PO_Internal) === tPo; });
+    } else if (poTokens.length) {
+      afterPo = afterLine.filter(function (it) {
+        return matchesAllTokens([it.tx.No_PO_Internal, it.tx.No_Slip_Keluar, it.tx.Brand].join(' ').toLowerCase(), poTokens);
+      });
+    }
+
+    // Filter Langkah 3: Cari Bebas Material / Warna / Ukuran / No. Slip / Peminta
+    const qTokens = tokenizeSearch(p.q);
+    let matched = afterPo;
+    if (qTokens.length) {
+      matched = afterPo.filter(function (it) {
+        const tx = it.tx;
+        const hay = [
+          tx.No_Slip_Keluar, tx.Tanggal_Keluar, tx.Tujuan_Produksi, tx.Nama_Peminta,
+          tx.Kode_Lokator_Asal, tx.No_PO_Internal, tx.Kode_Barang, tx.Brand,
+          tx.Deskripsi, tx.Ukuran, tx.Warna, tx.Satuan, tx.Catatan, tx.ID_Stok
+        ].join(' ').toLowerCase();
+        return matchesAllTokens(hay, qTokens);
+      });
+    }
+
+    const lineSuggestions = (!p.line && lineTokens.length)
+      ? allLines.filter(function (x) { return matchesAllTokens(x.searchLower, lineTokens); })
+      : allLines;
+    const poSuggestions = (!p.poSlip && poTokens.length)
+      ? availablePos.filter(function (x) { return matchesAllTokens(x.searchLower, poTokens); })
+      : availablePos;
+
+    return {
+      allItems: allItems,
+      allLines: allLines,
+      availablePos: availablePos,
+      lineSuggestions: lineSuggestions,
+      poSuggestions: poSuggestions,
+      matched: matched,
+      lineTokens: lineTokens,
+      poTokens: poTokens,
+      qTokens: qTokens
+    };
+  }
+
+  function findSelectedReturOutboundItem() {
+    if (!_returPicker.selectedKey) return null;
+    return getOutboundReturnItems().find(function (it) { return it.key === _returPicker.selectedKey; }) || null;
+  }
+
+  function buildReturSelectedCardHtml() {
+    const item = findSelectedReturOutboundItem();
+    if (!item) {
+      return `
+        <div class="p-3.5 rounded-xl border border-dashed border-sky-300 bg-sky-50/50 text-xs text-sky-900 flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-semantic-steel-blue shrink-0">touch_app</span>
+          <span>Pilih salah satu <strong>material yang sudah dikirim ke produksi</strong> pada daftar di atas agar data material otomatis terisi &amp; terkunci.</span>
+        </div>`;
+    }
+    const tx = item.tx;
+    const lokMap = buildLokatorLookup();
+    const lokMeta = getLotLokMeta({ Kode_Lokator: tx.Kode_Lokator_Asal }, lokMap);
+    return `
+      <div class="p-3.5 rounded-xl border-2 border-semantic-steel-blue bg-sky-50/70 space-y-2.5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="min-w-0 space-y-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-semantic-steel-blue flex items-center gap-1">
+                <span class="material-symbols-outlined text-[14px]">verified</span>Material Retur Terkunci (Dari Pengeluaran)
+              </span>
+              <span class="px-2 py-0.5 rounded bg-primary-container text-white font-mono-data text-[10px] font-bold">${esc(tx.No_Slip_Keluar)}</span>
+              <span class="px-2 py-0.5 rounded-full bg-sky-200/80 text-sky-950 text-[10px] font-bold">${esc(tx.Tujuan_Produksi)}</span>
+              <span class="text-[10px] font-mono-data text-on-surface-variant">${esc(String(tx.Tanggal_Keluar || '').slice(0, 10))}</span>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-mono-data font-extrabold text-xs text-on-surface">${esc(tx.Kode_Barang)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-white border border-sky-200 text-sky-900 font-mono-data text-[10px] font-bold">${esc(tx.No_PO_Internal || '-')}</span>
+              ${tx.Brand ? `<span class="px-1.5 py-0.5 rounded bg-white border border-border-table text-[10px] font-bold">${esc(tx.Brand)}</span>` : ''}
+              <span class="text-xs text-on-surface">${esc(tx.Deskripsi || '-')}</span>
+            </div>
+            <div class="text-[11px] text-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>Ukuran: <strong class="font-mono-data text-on-surface">${esc(tx.Ukuran || '-')}</strong></span>
+              <span>•</span>
+              <span>Warna: <span class="px-1.5 py-0.5 rounded bg-amber-100 text-on-surface font-bold">${esc(tx.Warna || '-')}</span></span>
+              <span>•</span>
+              <span>Lokator Asal: <strong class="font-mono-data text-on-surface">${esc(tx.Kode_Lokator_Asal || '-')}</strong>${lokMeta.rakLabel ? ' (' + esc(lokMeta.rakLabel) + ')' : ''}</span>
+              ${tx.Nama_Peminta ? `<span>•</span><span>Peminta Awal: <strong>${esc(tx.Nama_Peminta)}</strong></span>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-sky-200">
+            <div class="text-left sm:text-right mr-1">
+              <div class="text-[9px] uppercase font-bold text-on-surface-variant">Maks. Bisa Diretur</div>
+              <div class="font-mono-data text-sm font-extrabold text-emerald-700">${num(item.sisaRetur)} ${esc(tx.Satuan)}</div>
+              <div class="text-[10px] font-mono-data text-slate-500">Dikirim: ${num(item.qtyDikirim)}${item.qtySudahRetur > 0 ? ' • Retur: ' + num(item.qtySudahRetur) : ''}</div>
+            </div>
+            <button type="button" onclick="WMSViewsOps.fillReturMaxQty()" class="h-9 px-3 rounded-lg bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-[11px] shrink-0">Isi Sisa</button>
+            <button type="button" onclick="WMSViewsOps.clearReturSelection()" class="h-9 px-2.5 rounded-lg bg-white border border-border-structural hover:bg-slate-100 text-on-surface-variant font-bold text-[11px] shrink-0">Ganti</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function updateReturPickerUI() {
+    const resEl = document.getElementById('retPickerResults');
+    if (!resEl) return;
+    const p = _returPicker;
+    const data = computeReturPickerData();
+    const hasFilter = !!(p.line || p.lineInput.trim() || p.poSlip || p.poSlipInput.trim() || p.q.trim());
+
+    const cntEl = document.getElementById('retPickerCount');
+    if (cntEl) cntEl.textContent = data.matched.length + ' / ' + data.allItems.length + ' kiriman';
+    const lineAvail = document.getElementById('retLineAvailBadge');
+    if (lineAvail) lineAvail.textContent = data.allLines.length + ' unit';
+    const poAvail = document.getElementById('retPoAvailBadge');
+    if (poAvail) poAvail.textContent = data.availablePos.length + ' PO' + (p.line ? ' di unit ini' : '');
+
+    const resetBtn = document.getElementById('retPickerResetBtn');
+    if (resetBtn) {
+      resetBtn.classList.toggle('hidden', !hasFilter);
+      resetBtn.classList.toggle('inline-flex', hasFilter);
+    }
+    const lineClear = document.getElementById('retLineClear');
+    if (lineClear) lineClear.classList.toggle('hidden', !(p.line || p.lineInput));
+    const poClear = document.getElementById('retPoClear');
+    if (poClear) poClear.classList.toggle('hidden', !(p.poSlip || p.poSlipInput));
+    const qClear = document.getElementById('retQClear');
+    if (qClear) qClear.classList.toggle('hidden', !p.q);
+
+    const lineInp = document.getElementById('retLineInput');
+    if (lineInp) {
+      lineInp.classList.toggle('border-semantic-steel-blue', !!p.line);
+      lineInp.classList.toggle('bg-sky-50/40', !!p.line);
+    }
+    const poInp = document.getElementById('retPoInput');
+    if (poInp) {
+      poInp.classList.toggle('border-secondary-container', !!p.poSlip);
+      poInp.classList.toggle('bg-orange-50/40', !!p.poSlip);
+    }
+
+    // Active Filter Chips
+    const chipsEl = document.getElementById('retPickerChips');
+    if (chipsEl) {
+      const chips = [];
+      if (p.line) chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 border border-sky-300 text-[11px] font-bold">Unit: ${esc(p.line)} <button type="button" onclick="WMSViewsOps.retPickerClearField('line')" class="hover:text-red-700 leading-none">×</button></span>`);
+      else if (p.lineInput.trim()) chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 text-sky-900 border border-sky-200 text-[11px] font-semibold">Unit: "${esc(p.lineInput.trim())}" <button type="button" onclick="WMSViewsOps.retPickerClearField('line')" class="hover:text-red-700 leading-none">×</button></span>`);
+      if (p.poSlip) chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-100 text-orange-900 border border-orange-300 text-[11px] font-bold font-mono-data">PO: ${esc(p.poSlip)} <button type="button" onclick="WMSViewsOps.retPickerClearField('po')" class="hover:text-red-700 leading-none">×</button></span>`);
+      else if (p.poSlipInput.trim()) chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 text-orange-900 border border-orange-200 text-[11px] font-semibold">PO/Slip: "${esc(p.poSlipInput.trim())}" <button type="button" onclick="WMSViewsOps.retPickerClearField('po')" class="hover:text-red-700 leading-none">×</button></span>`);
+      if (p.q.trim()) chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-semibold">Cari: "${esc(p.q.trim())}" <button type="button" onclick="WMSViewsOps.retPickerClearField('q')" class="hover:text-red-700 leading-none">×</button></span>`);
+      chipsEl.innerHTML = chips.join('');
+      chipsEl.classList.toggle('hidden', !chips.length);
+      chipsEl.classList.toggle('flex', !!chips.length);
+    }
+
+    // Dropdown 1: Unit Produksi
+    const lineDrop = document.getElementById('retLineDrop');
+    if (lineDrop) {
+      if (p.openDrop === 'line') {
+        lineDrop.classList.remove('hidden');
+        const allItem = `<button type="button" data-val="" onclick="WMSViewsOps.retPickerSelectLine(this)" class="w-full px-3 py-2 text-left text-xs hover:bg-slate-50 border-b border-border-table flex items-center justify-between ${!p.line ? 'bg-sky-50/70 font-bold text-primary-container' : 'text-on-surface-variant'}">
+          <span>Semua Unit Produksi</span>
+          <span class="font-mono-data text-[10px] px-1.5 py-0.5 rounded bg-slate-100">${data.allItems.length} kiriman</span>
+        </button>`;
+        const rows = data.lineSuggestions.length ? data.lineSuggestions.map(function (x) {
+          const sel = p.line && normText(p.line) === normText(x.line);
+          return `<button type="button" data-val="${esc(x.line)}" onclick="WMSViewsOps.retPickerSelectLine(this)" class="w-full px-3 py-2 text-left hover:bg-sky-50/70 border-b border-border-table/60 last:border-b-0 flex items-center justify-between gap-2 ${sel ? 'bg-sky-50' : ''}">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="font-bold text-xs text-on-surface">${highlightEsc(x.line, data.lineTokens)}</span>
+              ${sel ? '<span class="text-[10px] font-bold text-semantic-steel-blue">✓ Dipilih</span>' : ''}
+            </div>
+            <span class="font-mono-data text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-on-surface shrink-0">${x.availCount} aktif</span>
+          </button>`;
+        }).join('') : '<div class="px-3 py-4 text-center text-xs text-slate-400">Unit produksi tidak ditemukan.</div>';
+        lineDrop.innerHTML = allItem + rows;
+      } else {
+        lineDrop.classList.add('hidden');
+      }
+    }
+
+    // Dropdown 2: PO Internal (Cascading)
+    const poDrop = document.getElementById('retPoDrop');
+    if (poDrop) {
+      if (p.openDrop === 'po') {
+        poDrop.classList.remove('hidden');
+        const allItem = `<button type="button" data-val="" onclick="WMSViewsOps.retPickerSelectPo(this)" class="w-full px-3 py-2 text-left text-xs hover:bg-slate-50 border-b border-border-table flex items-center justify-between ${!p.poSlip ? 'bg-orange-50/70 font-bold text-primary-container' : 'text-on-surface-variant'}">
+          <span>Semua PO Internal${p.line ? ' di ' + esc(p.line) : ''}</span>
+          <span class="font-mono-data text-[10px] px-1.5 py-0.5 rounded bg-slate-100">${data.availablePos.length} PO</span>
+        </button>`;
+        const rows = data.poSuggestions.length ? data.poSuggestions.map(function (x) {
+          const sel = p.poSlip && normText(p.poSlip) === normText(x.po);
+          return `<button type="button" data-val="${esc(x.po)}" onclick="WMSViewsOps.retPickerSelectPo(this)" class="w-full px-3 py-2 text-left hover:bg-orange-50/70 border-b border-border-table/60 last:border-b-0 flex items-center justify-between gap-2 ${sel ? 'bg-orange-50' : ''}">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="font-mono-data font-bold text-xs text-on-surface">${highlightEsc(x.po || '(Tanpa PO)', data.poTokens)}</span>
+                ${sel ? '<span class="text-[10px] font-bold text-secondary-container">✓ Dipilih</span>' : ''}
+              </div>
+              ${x.brands ? `<div class="text-[10px] text-on-surface-variant truncate">${highlightEsc(x.brands, data.poTokens)}</div>` : ''}
+            </div>
+            <span class="font-mono-data text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-on-surface shrink-0">${x.availCount} aktif</span>
+          </button>`;
+        }).join('') : '<div class="px-3 py-4 text-center text-xs text-slate-400">Tidak ada PO sesuai filter ini.</div>';
+        poDrop.innerHTML = allItem + rows;
+      } else {
+        poDrop.classList.add('hidden');
+      }
+    }
+
+    // Daftar Hasil Kiriman ke Produksi
+    const visible = data.matched.slice(0, p.limit);
+    const hl = data.qTokens;
+    if (!visible.length) {
+      resEl.innerHTML = `
+        <div class="px-4 py-7 text-center space-y-2">
+          <span class="material-symbols-outlined text-[28px] text-slate-300">local_shipping</span>
+          <div class="text-xs font-bold text-on-surface">${data.allItems.length ? 'Tidak ada kiriman produksi yang cocok dengan filter ini' : 'Belum ada riwayat Barang Keluar ke produksi'}</div>
+          <div class="text-[11px] text-on-surface-variant">${data.allItems.length ? 'Ubah filter Unit Produksi, PO, atau kata kunci pencarian.' : 'Retur produksi hanya dapat memilih material yang sudah pernah dikirim melalui menu Barang Keluar.'}</div>
+          ${hasFilter ? '<button type="button" onclick="WMSViewsOps.retPickerReset()" class="h-8 px-3 rounded-lg bg-primary-container text-white text-[11px] font-bold">Reset Semua Filter</button>' : ''}
+        </div>`;
+      return;
+    }
+
+    const rowsHtml = visible.map(function (it) {
+      const tx = it.tx;
+      const isSel = p.selectedKey === it.key;
+      const exhausted = it.sisaRetur <= 0;
+      const rowCls = exhausted
+        ? 'bg-slate-50/80 opacity-65'
+        : (isSel ? 'bg-sky-50 ring-1 ring-inset ring-semantic-steel-blue cursor-pointer' : 'hover:bg-slate-50 cursor-pointer');
+      const btnHtml = exhausted
+        ? '<span class="h-8 px-2.5 rounded-lg bg-slate-200 text-slate-600 font-bold text-[10px] inline-flex items-center gap-1 shrink-0"><span class="material-symbols-outlined text-[14px]">task_alt</span>Retur Penuh</span>'
+        : (isSel
+            ? `<button type="button" data-key="${esc(it.key)}" onclick="event.stopPropagation();WMSViewsOps.selectReturOutboundItem(this)" class="h-9 px-3 rounded-lg bg-semantic-steel-blue text-white font-bold text-[11px] flex items-center gap-1 shrink-0"><span class="material-symbols-outlined text-[15px]">check_circle</span><span>Terpilih</span></button>`
+            : `<button type="button" data-key="${esc(it.key)}" onclick="event.stopPropagation();WMSViewsOps.selectReturOutboundItem(this)" class="h-9 px-3.5 rounded-lg bg-primary-container hover:bg-semantic-steel-blue text-white font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors"><span>Pilih</span></button>`);
+      const rowClick = exhausted ? '' : `data-key="${esc(it.key)}" onclick="WMSViewsOps.selectReturOutboundItem(this)"`;
+      return `
+        <div ${rowClick} class="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${rowCls}">
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-bold text-[10px]">${highlightEsc(tx.Tujuan_Produksi || '-', hl)}</span>
+              <span class="px-2 py-0.5 rounded bg-primary-container text-white font-mono-data font-bold text-[10px]">${highlightEsc(tx.No_Slip_Keluar || '-', hl)}</span>
+              <span class="text-[10px] font-mono-data text-slate-500">${esc(String(tx.Tanggal_Keluar || '').slice(0, 10))}</span>
+              <span class="font-mono-data font-bold text-xs text-on-surface">${highlightEsc(tx.Kode_Barang || '-', hl)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-900 font-mono-data text-[10px] font-bold">${highlightEsc(tx.No_PO_Internal || '-', hl)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono-data text-[10px] text-slate-700">Asal: ${highlightEsc(tx.Kode_Lokator_Asal || '-', hl)}</span>
+            </div>
+            <div class="text-xs text-on-surface flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="text-on-surface-variant">${highlightEsc(tx.Brand || '', hl)}${tx.Deskripsi ? ' — ' + highlightEsc(tx.Deskripsi, hl) : ''}</span>
+              <span class="text-slate-300">•</span>
+              <span class="font-mono-data text-[11px] font-semibold">${highlightEsc(tx.Ukuran || '-', hl)}</span>
+              <span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-on-surface font-bold text-[11px]">${highlightEsc(tx.Warna || '-', hl)}</span>
+              ${tx.Nama_Peminta ? `<span class="text-[10px] text-slate-500">• Peminta: ${highlightEsc(tx.Nama_Peminta, hl)}</span>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-border-table/60">
+            <div class="text-left sm:text-right">
+              <div class="text-[9px] uppercase font-bold text-on-surface-variant">${it.qtySudahRetur > 0 ? 'Sisa / Dikirim' : 'Qty Dikirim'}</div>
+              <div class="font-mono-data text-xs font-extrabold ${exhausted ? 'text-slate-400' : 'text-emerald-700'}">${num(it.sisaRetur)}${it.qtySudahRetur > 0 ? ' / ' + num(it.qtyDikirim) : ''} ${esc(tx.Satuan)}</div>
+            </div>
+            ${btnHtml}
+          </div>
+        </div>`;
+    }).join('');
+
+    const rem = data.matched.length - visible.length;
+    const moreBar = rem > 0
+      ? `<div class="px-3.5 py-2 bg-slate-50 border-t border-border-table flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-variant">
+          <span>Menampilkan <strong>${visible.length}</strong> dari <strong>${data.matched.length}</strong> kiriman produksi.</span>
+          <button type="button" onclick="WMSViewsOps.retPickerShowMore()" class="h-7 px-3 rounded-lg bg-white border border-border-structural hover:bg-slate-100 font-bold text-primary-container">+ Tampilkan 50 lagi (${rem} sisa)</button>
+        </div>`
+      : '';
+    resEl.innerHTML = `<div class="max-h-72 overflow-y-auto divide-y divide-border-table wms-picker-scroll">${rowsHtml}</div>${moreBar}`;
+  }
+
+  function applyAutoReturLokator(kondisi, asalLokator) {
+    const lokSel = document.getElementById('retLok');
+    if (!lokSel) return;
+    const loks = (global.WMSApp.state.masters && global.WMSApp.state.masters.lokator) || [];
+    let target = '';
+    if (kondisi === 'Rijek') {
+      const rej = loks.find(function (l) { return String(l.Tipe_Lokator || '').toLowerCase() === 'reject'; });
+      if (rej) target = rej.Kode_Lokator;
+    } else if (asalLokator) {
+      const matchAsal = loks.find(function (l) { return normText(l.Kode_Lokator) === normText(asalLokator); });
+      if (matchAsal) target = matchAsal.Kode_Lokator;
+    }
+    if (target) {
+      lokSel.value = target;
+      _returForm.lokTujuan = target;
+    }
+  }
+
+  function selectReturOutboundItem(elOrKey) {
+    const key = typeof elOrKey === 'string' ? elOrKey : (elOrKey && elOrKey.getAttribute('data-key'));
+    if (!key) return;
+    const item = getOutboundReturnItems().find(function (it) { return it.key === key; });
+    if (!item) return;
+    if (item.sisaRetur <= 0) {
+      global.WMSApp.toast('Material pada slip ini sudah diretur penuh.', 'warning');
+      return;
+    }
+    _returPicker.selectedKey = item.key;
+    const card = document.getElementById('retSelectedCard');
+    if (card) card.innerHTML = buildReturSelectedCardHtml();
+
+    const qtyEl = document.getElementById('retQty');
+    if (qtyEl) {
+      qtyEl.max = item.sisaRetur;
+      qtyEl.placeholder = 'Maks. ' + num(item.sisaRetur) + ' ' + (item.tx.Satuan || '');
+      if (qtyEl.value && Number(qtyEl.value) > item.sisaRetur) {
+        qtyEl.value = '';
+        _returForm.qty = '';
+      }
+    }
+    const satLbl = document.getElementById('retQtySatuan');
+    if (satLbl) satLbl.textContent = item.tx.Satuan || 'PCS';
+
+    const pgEl = document.getElementById('retPengembali');
+    if (pgEl && !pgEl.value.trim() && item.tx.Nama_Peminta) {
+      pgEl.value = item.tx.Nama_Peminta;
+      _returForm.pengembali = item.tx.Nama_Peminta;
+    }
+
+    const kdEl = document.getElementById('retKondisi');
+    applyAutoReturLokator(kdEl ? kdEl.value : 'Baik', item.tx.Kode_Lokator_Asal);
+    updateReturPickerUI();
+    global.WMSApp.toast('Dipilih: ' + (item.tx.Kode_Barang || item.tx.Deskripsi) + ' dari ' + item.tx.No_Slip_Keluar + ' (Maks. ' + num(item.sisaRetur) + ' ' + item.tx.Satuan + ')', 'success');
+  }
+
+  function clearReturSelection() {
+    _returPicker.selectedKey = '';
+    const card = document.getElementById('retSelectedCard');
+    if (card) card.innerHTML = buildReturSelectedCardHtml();
+    const qtyEl = document.getElementById('retQty');
+    if (qtyEl) { qtyEl.removeAttribute('max'); qtyEl.placeholder = 'Masukkan jumlah retur...'; }
+    const satLbl = document.getElementById('retQtySatuan');
+    if (satLbl) satLbl.textContent = '-';
+    updateReturPickerUI();
+  }
+
+  function fillReturMaxQty() {
+    const item = findSelectedReturOutboundItem();
+    if (!item) return;
+    const qtyEl = document.getElementById('retQty');
+    if (qtyEl) {
+      qtyEl.value = item.sisaRetur;
+      _returForm.qty = String(item.sisaRetur);
+      qtyEl.focus();
+    }
+  }
+
+  function onReturKondisiChange(val) {
+    _returForm.kondisi = val;
+    const item = _returMode === 'outbound' ? findSelectedReturOutboundItem() : null;
+    const asalLok = item ? item.tx.Kode_Lokator_Asal : '';
+    const lokSel = document.getElementById('retLok');
+    const prev = lokSel ? lokSel.value : '';
+    applyAutoReturLokator(val, asalLok);
+    if (lokSel && lokSel.value !== prev) {
+      global.WMSApp.toast('Lokator tujuan diarahkan ke ' + lokSel.value + ' sesuai kondisi "' + val + '".', 'info');
+    }
+  }
+
+  function retPickerOpenDrop(field) { _returPicker.openDrop = field; updateReturPickerUI(); }
+  function retPickerToggleDrop(field) {
+    _returPicker.openDrop = (_returPicker.openDrop === field) ? '' : field;
+    updateReturPickerUI();
+    if (_returPicker.openDrop) {
+      const inp = document.getElementById(field === 'line' ? 'retLineInput' : 'retPoInput');
+      if (inp) inp.focus();
+    }
+  }
+  function retPickerInput(field, val) {
+    _returPicker.limit = 50;
+    if (field === 'line') { _returPicker.line = ''; _returPicker.lineInput = val; _returPicker.openDrop = 'line'; }
+    else if (field === 'po') { _returPicker.poSlip = ''; _returPicker.poSlipInput = val; _returPicker.openDrop = 'po'; }
+    else if (field === 'q') { _returPicker.q = val; _returPicker.openDrop = ''; }
+    updateReturPickerUI();
+  }
+  function retPickerSelectLine(btn) {
+    const val = btn.getAttribute('data-val') || '';
+    _returPicker.line = val;
+    _returPicker.lineInput = val;
+    _returPicker.limit = 50;
+    _returPicker.openDrop = '';
+    const inp = document.getElementById('retLineInput');
+    if (inp) inp.value = val;
+    updateReturPickerUI();
+  }
+  function retPickerSelectPo(btn) {
+    const val = btn.getAttribute('data-val') || '';
+    _returPicker.poSlip = val;
+    _returPicker.poSlipInput = val;
+    _returPicker.limit = 50;
+    _returPicker.openDrop = '';
+    const inp = document.getElementById('retPoInput');
+    if (inp) inp.value = val;
+    updateReturPickerUI();
+  }
+  function retPickerClearField(field) {
+    _returPicker.limit = 50;
+    if (field === 'line') {
+      _returPicker.line = ''; _returPicker.lineInput = '';
+      const inp = document.getElementById('retLineInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+    } else if (field === 'po') {
+      _returPicker.poSlip = ''; _returPicker.poSlipInput = '';
+      const inp = document.getElementById('retPoInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+    } else if (field === 'q') {
+      _returPicker.q = '';
+      const inp = document.getElementById('retQInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+    }
+    _returPicker.openDrop = '';
+    updateReturPickerUI();
+  }
+  function retPickerReset() {
+    resetReturPickerState();
+    ['retLineInput', 'retPoInput', 'retQInput'].forEach(function (id) {
+      const inp = document.getElementById(id);
+      if (inp) inp.value = '';
+    });
+    updateReturPickerUI();
+  }
+  function retPickerShowMore() { _returPicker.limit += 50; updateReturPickerUI(); }
+  function retPickerKeydown(e, field) {
+    if (e.key === 'Escape') { _returPicker.openDrop = ''; updateReturPickerUI(); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const data = computeReturPickerData();
+      if (field === 'line' && data.lineSuggestions.length) {
+        _returPicker.line = data.lineSuggestions[0].line;
+        _returPicker.lineInput = _returPicker.line;
+        _returPicker.openDrop = '';
+        const inp = document.getElementById('retLineInput');
+        if (inp) inp.value = _returPicker.line;
+        updateReturPickerUI();
+      } else if (field === 'po' && data.poSuggestions.length) {
+        _returPicker.poSlip = data.poSuggestions[0].po;
+        _returPicker.poSlipInput = _returPicker.poSlip;
+        _returPicker.openDrop = '';
+        const inp = document.getElementById('retPoInput');
+        if (inp) inp.value = _returPicker.poSlip;
+        updateReturPickerUI();
+      } else if (field === 'q') {
+        const avail = data.matched.filter(function (x) { return x.sisaRetur > 0; });
+        if (avail.length === 1) selectReturOutboundItem(avail[0].key);
+      }
+    }
+  }
+  function scanReturOutbound() {
+    global.WMSScanner.openScanModal('Scan Barcode/QR Slip Keluar atau Lot Material', function (code) {
+      const q = normText(code);
+      const items = getOutboundReturnItems().filter(function (x) { return x.sisaRetur > 0; });
+      const exact = items.filter(function (it) {
+        return normText(it.tx.No_Slip_Keluar) === q || normText(it.tx.ID_Stok) === q || normText(it.tx.Kode_Barang) === q;
+      });
+      if (exact.length === 1) {
+        selectReturOutboundItem(exact[0].key);
+      } else if (exact.length > 1) {
+        _returPicker.q = String(code).trim();
+        const inp = document.getElementById('retQInput');
+        if (inp) inp.value = _returPicker.q;
+        updateReturPickerUI();
+        global.WMSApp.toast('Ditemukan ' + exact.length + ' item pada kode "' + code + '". Silakan klik Pilih.', 'info');
+      } else {
+        global.WMSApp.toast('Kode "' + code + '" tidak ditemukan di riwayat Barang Keluar aktif.', 'warning');
+      }
+    });
+  }
+
+  // Mode Darurat khusus Owner (pilih dari Master Material, searchable)
+  function setReturMode(mode) {
+    if (mode === 'owner_master' && !isOwnerUser()) return;
+    syncReturForm();
+    _returMode = mode;
+    renderRetur();
+  }
+  function updateReturMasterPickerUI() {
+    const resEl = document.getElementById('retMasterResults');
+    if (!resEl) return;
+    const mats = (global.WMSApp.state.masters && global.WMSApp.state.masters.material) || [];
+    const tokens = tokenizeSearch(_returMasterPicker.q);
+    const filtered = tokens.length ? mats.filter(function (m) {
+      const hay = [m.Kode_Barang, m.Brand, m.Deskripsi, m.Ukuran, m.Warna, m.Satuan].join(' ').toLowerCase();
+      return matchesAllTokens(hay, tokens);
+    }) : mats;
+    const cnt = document.getElementById('retMasterCount');
+    if (cnt) cnt.textContent = filtered.length + ' / ' + mats.length + ' material';
+    const qClr = document.getElementById('retMasterQClear');
+    if (qClr) qClr.classList.toggle('hidden', !_returMasterPicker.q);
+
+    if (!filtered.length) {
+      resEl.innerHTML = '<div class="px-4 py-6 text-center text-xs text-slate-400">Material tidak ditemukan di Master Material.</div>';
+      return;
+    }
+    resEl.innerHTML = '<div class="max-h-56 overflow-y-auto divide-y divide-border-table wms-picker-scroll">' + filtered.slice(0, 50).map(function (m) {
+      const sel = sameKey(_returMasterPicker.selectedKode, m.Kode_Barang);
+      return `<div data-kode="${esc(m.Kode_Barang)}" onclick="WMSViewsOps.selectReturMasterMat(this)" class="px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${sel ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : 'hover:bg-slate-50'}">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="font-mono-data font-bold text-xs text-on-surface">${highlightEsc(m.Kode_Barang, tokens)}</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold">${highlightEsc(m.Brand || '-', tokens)}</span>
+            <span class="text-xs text-on-surface-variant">${highlightEsc(m.Deskripsi || '-', tokens)}</span>
+          </div>
+          <div class="text-[11px] text-on-surface-variant mt-0.5">
+            ${highlightEsc(m.Ukuran || '-', tokens)} / <strong class="text-on-surface">${highlightEsc(m.Warna || '-', tokens)}</strong> • Satuan: <span class="font-mono-data font-bold">${esc(m.Satuan || 'PCS')}</span>
+          </div>
+        </div>
+        <button type="button" data-kode="${esc(m.Kode_Barang)}" onclick="event.stopPropagation();WMSViewsOps.selectReturMasterMat(this)" class="h-8 px-3 rounded-lg ${sel ? 'bg-semantic-amber text-white' : 'bg-primary-container text-white'} font-bold text-[11px] shrink-0">${sel ? '✓ Terpilih' : 'Pilih'}</button>
+      </div>`;
+    }).join('') + '</div>';
+  }
+  function retMasterSearch(val) { _returMasterPicker.q = val; updateReturMasterPickerUI(); }
+  function retMasterClearQ() {
+    _returMasterPicker.q = '';
+    const inp = document.getElementById('retMasterQ');
+    if (inp) { inp.value = ''; inp.focus(); }
+    updateReturMasterPickerUI();
+  }
+  function buildReturMasterSelectedCardHtml() {
+    const mats = (global.WMSApp.state.masters && global.WMSApp.state.masters.material) || [];
+    const m = _returMasterPicker.selectedKode ? mats.find(function (x) { return sameKey(x.Kode_Barang, _returMasterPicker.selectedKode); }) : null;
+    if (!m) {
+      return '<div class="p-3 rounded-xl border border-dashed border-amber-300 bg-amber-50/50 text-xs text-amber-900">Belum ada Master Material dipilih. Pilih salah satu dari daftar di atas.</div>';
+    }
+    return `
+      <div class="p-3 rounded-xl border-2 border-amber-400 bg-amber-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div>
+          <div class="text-[10px] font-bold uppercase text-amber-800">Master Material Terpilih (Darurat Owner)</div>
+          <div class="font-mono-data font-bold text-on-surface mt-0.5">${esc(m.Kode_Barang)} — ${esc(m.Brand)} • ${esc(m.Deskripsi)}</div>
+          <div class="text-[11px] text-on-surface-variant">${esc(m.Ukuran || '-')} / <strong>${esc(m.Warna || '-')}</strong> • Satuan: <strong class="font-mono-data">${esc(m.Satuan || 'PCS')}</strong></div>
+        </div>
+        <button type="button" onclick="WMSViewsOps.clearReturMasterMat()" class="h-8 px-2.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold text-[11px]">Ganti</button>
+      </div>`;
+  }
+  function selectReturMasterMat(btn) {
+    const kode = btn && btn.getAttribute('data-kode');
+    if (!kode) return;
+    _returMasterPicker.selectedKode = kode;
+    const card = document.getElementById('retMasterSelectedCard');
+    if (card) card.innerHTML = buildReturMasterSelectedCardHtml();
+    const m = (global.WMSApp.state.masters.material || []).find(function (x) { return sameKey(x.Kode_Barang, kode); });
+    const satLbl = document.getElementById('retQtySatuan');
+    if (satLbl && m) satLbl.textContent = m.Satuan || 'PCS';
+    updateReturMasterPickerUI();
+  }
+  function clearReturMasterMat() {
+    _returMasterPicker.selectedKode = '';
+    const card = document.getElementById('retMasterSelectedCard');
+    if (card) card.innerHTML = buildReturMasterSelectedCardHtml();
+    updateReturMasterPickerUI();
+  }
+
   function renderRetur() {
     const st = global.WMSApp.state;
     const owner = isOwnerUser();
+    if (!owner && _returMode !== 'outbound') _returMode = 'outbound';
     const lines = st.masters.produksi || [];
-    const loks = st.masters.lokator || [];
-    const mats = st.masters.material || [];
+    const loks = (st.masters.lokator || []).filter(function (l) { return String(l.Status || 'Aktif').trim().toLowerCase() === 'aktif'; });
+    const lokList = loks.length ? loks : (st.masters.lokator || []);
+    const pos = st.masters.po || [];
+    const curPenerima = _returForm.penerima !== '' ? _returForm.penerima : ((st.user && st.user.nama) || '');
+    const selOut = _returMode === 'outbound' ? findSelectedReturOutboundItem() : null;
+    const selMat = _returMode === 'owner_master'
+      ? (st.masters.material || []).find(function (x) { return sameKey(x.Kode_Barang, _returMasterPicker.selectedKode); })
+      : null;
+    const curSatuan = selOut ? (selOut.tx.Satuan || 'PCS') : (selMat ? (selMat.Satuan || 'PCS') : '-');
 
     const html = `
       <div class="wms-view-enter space-y-4">
-        <div class="flex gap-2 bg-slate-200 p-1 rounded-xl w-fit">
-          <button onclick="WMSViewsOps.setReturTab('form')" class="h-10 px-4 rounded-lg text-xs font-bold ${_returTab === 'form' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Input Retur Produksi</button>
-          <button onclick="WMSViewsOps.setReturTab('history')" class="h-10 px-4 rounded-lg text-xs font-bold ${_returTab === 'history' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Riwayat Retur (${(st.transaksi.retur || []).length})</button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex gap-2 bg-slate-200 p-1 rounded-xl w-fit">
+            <button onclick="WMSViewsOps.setReturTab('form')" class="h-10 px-4 rounded-lg text-xs font-bold ${_returTab === 'form' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Input Retur Produksi</button>
+            <button onclick="WMSViewsOps.setReturTab('history')" class="h-10 px-4 rounded-lg text-xs font-bold ${_returTab === 'history' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Riwayat Retur (${(st.transaksi.retur || []).length})</button>
+          </div>
+          ${_returTab === 'form' && owner ? `
+            <div class="flex gap-1.5 bg-slate-100 p-1 rounded-xl border border-border-table text-[11px]">
+              <button type="button" onclick="WMSViewsOps.setReturMode('outbound')" class="h-8 px-3 rounded-lg font-bold transition-colors ${_returMode === 'outbound' ? 'bg-semantic-steel-blue text-white' : 'text-on-surface-variant hover:text-on-surface'}">Dari Riwayat Pengeluaran</button>
+              <button type="button" onclick="WMSViewsOps.setReturMode('owner_master')" class="h-8 px-3 rounded-lg font-bold transition-colors flex items-center gap-1 ${_returMode === 'owner_master' ? 'bg-semantic-amber text-white' : 'text-amber-800 hover:bg-amber-50'}"><span class="material-symbols-outlined text-[14px]">admin_panel_settings</span>Mode Darurat Owner</button>
+            </div>` : ''}
         </div>
 
         ${_returTab === 'form' ? `
-        <form onsubmit="WMSViewsOps.submitRetur(event)" class="wms-card p-5 border-t-4 border-t-semantic-steel-blue space-y-4 max-w-4xl">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <div>
-              <label class="block text-xs font-bold mb-1">Asal Unit Produksi *</label>
-              <select id="retAsal" required class="w-full h-11 rounded-lg border-border-structural text-xs font-bold">
-                ${lines.map(function (l) { return `<option value="${esc(l.Nama_Line)}">${esc(l.Nama_Line)}</option>`; }).join('')}
-              </select>
+        <form onsubmit="WMSViewsOps.submitRetur(event)" class="wms-card p-5 border-t-4 ${_returMode === 'owner_master' ? 'border-t-semantic-amber' : 'border-t-semantic-steel-blue'} space-y-4">
+          ${_returMode === 'outbound' ? `
+          <!-- PANEL PILIH BARANG DARI RIWAYAT BARANG KELUAR (SEARCHABLE CASCADING) -->
+          <div class="rounded-xl border border-border-structural bg-slate-50/70 p-3.5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-7 h-7 rounded-lg bg-semantic-steel-blue text-white flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[16px]">assignment_return</span>
+                </span>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-on-surface flex items-center gap-2 flex-wrap">
+                    <span>1. Pilih Material dari Riwayat Barang Keluar Produksi *</span>
+                    <span id="retPickerCount" class="px-2 py-0.5 rounded-full bg-white border border-border-structural font-mono-data text-[10px] font-bold text-semantic-steel-blue"></span>
+                  </div>
+                  <div class="text-[10px] text-on-surface-variant">Hanya material yang pernah dikirim ke produksi yang dapat diretur (mencegah input barang belum terdaftar).</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="retPickerResetBtn" type="button" onclick="WMSViewsOps.retPickerReset()" class="hidden h-9 px-2.5 rounded-lg bg-white border border-border-structural hover:bg-slate-100 text-on-surface text-[11px] font-bold items-center gap-1">
+                  <span class="material-symbols-outlined text-[15px]">filter_alt_off</span><span>Reset Filter</span>
+                </button>
+                <button type="button" onclick="WMSViewsOps.scanReturOutbound()" class="h-9 px-3.5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-[11px] flex items-center gap-1.5 shrink-0">
+                  <span class="material-symbols-outlined text-[16px]">qr_code_scanner</span><span>Scan Slip / Lot</span>
+                </button>
+              </div>
             </div>
-            <div><label class="block text-xs font-bold mb-1">Nama Pengembali (Produksi) *</label><input id="retPengembali" required type="text" placeholder="Nama operator produksi..." class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
-            <div><label class="block text-xs font-bold mb-1">Nama Penerima (Gudang) *</label><input id="retPenerima" required type="text" value="${esc((st.user && st.user.nama) || '')}" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+              <!-- Filter 1: Unit Produksi -->
+              <div class="md:col-span-4 relative" data-lot-combo="ret-line">
+                <label for="retLineInput" class="block text-[11px] font-bold text-on-surface mb-1 flex items-center justify-between">
+                  <span>Unit Produksi Asal</span>
+                  <span id="retLineAvailBadge" class="text-[10px] font-mono-data font-semibold text-on-surface-variant"></span>
+                </label>
+                <div class="relative">
+                  <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[17px] pointer-events-none">precision_manufacturing</span>
+                  <input id="retLineInput" type="text" autocomplete="off" value="${esc(_returPicker.lineInput)}"
+                    onfocus="WMSViewsOps.retPickerOpenDrop('line')"
+                    oninput="WMSViewsOps.retPickerInput('line',this.value)"
+                    onkeydown="WMSViewsOps.retPickerKeydown(event,'line')"
+                    placeholder="Pilih / ketik unit produksi..."
+                    class="w-full h-10 pl-8 pr-14 rounded-lg bg-white border border-border-structural text-xs font-semibold" />
+                  <button id="retLineClear" type="button" onclick="WMSViewsOps.retPickerClearField('line')" class="hidden absolute right-7 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md hover:bg-slate-100 text-slate-400 hover:text-on-surface flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">close</span></button>
+                  <button type="button" onclick="WMSViewsOps.retPickerToggleDrop('line')" class="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-8 rounded-md hover:bg-slate-100 text-slate-500 flex items-center justify-center"><span class="material-symbols-outlined text-[18px]">expand_more</span></button>
+                </div>
+                <div id="retLineDrop" class="hidden absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-border-structural rounded-xl shadow-xl max-h-60 overflow-y-auto wms-picker-scroll"></div>
+              </div>
+
+              <!-- Filter 2: PO Internal / No. Slip -->
+              <div class="md:col-span-3 relative" data-lot-combo="ret-po">
+                <label for="retPoInput" class="block text-[11px] font-bold text-on-surface mb-1 flex items-center justify-between">
+                  <span>PO Internal / Slip</span>
+                  <span id="retPoAvailBadge" class="text-[10px] font-mono-data font-semibold text-secondary-container"></span>
+                </label>
+                <div class="relative">
+                  <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[17px] pointer-events-none">receipt_long</span>
+                  <input id="retPoInput" type="text" autocomplete="off" value="${esc(_returPicker.poSlipInput)}"
+                    onfocus="WMSViewsOps.retPickerOpenDrop('po')"
+                    oninput="WMSViewsOps.retPickerInput('po',this.value)"
+                    onkeydown="WMSViewsOps.retPickerKeydown(event,'po')"
+                    placeholder="Ketik / pilih PO..."
+                    class="w-full h-10 pl-8 pr-14 rounded-lg bg-white border border-border-structural font-mono-data text-xs font-semibold" />
+                  <button id="retPoClear" type="button" onclick="WMSViewsOps.retPickerClearField('po')" class="hidden absolute right-7 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md hover:bg-slate-100 text-slate-400 hover:text-on-surface flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">close</span></button>
+                  <button type="button" onclick="WMSViewsOps.retPickerToggleDrop('po')" class="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-8 rounded-md hover:bg-slate-100 text-slate-500 flex items-center justify-center"><span class="material-symbols-outlined text-[18px]">expand_more</span></button>
+                </div>
+                <div id="retPoDrop" class="hidden absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-border-structural rounded-xl shadow-xl max-h-60 overflow-y-auto wms-picker-scroll"></div>
+              </div>
+
+              <!-- Filter 3: Pencarian Bebas -->
+              <div class="md:col-span-5">
+                <label for="retQInput" class="block text-[11px] font-bold text-on-surface mb-1">Cari Material / Warna / No. Slip / Peminta</label>
+                <div class="relative">
+                  <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-semantic-steel-blue text-[18px] pointer-events-none">search</span>
+                  <input id="retQInput" type="text" autocomplete="off" value="${esc(_returPicker.q)}"
+                    oninput="WMSViewsOps.retPickerInput('q',this.value)"
+                    onkeydown="WMSViewsOps.retPickerKeydown(event,'q')"
+                    placeholder="Ketik warna (mis. mint green), kode, no. slip, nama peminta..."
+                    class="w-full h-10 pl-9 pr-8 rounded-lg bg-white border border-border-structural text-xs" />
+                  <button id="retQClear" type="button" onclick="WMSViewsOps.retPickerClearField('q')" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md hover:bg-slate-100 text-slate-400 hover:text-on-surface flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">close</span></button>
+                </div>
+              </div>
+            </div>
+
+            <div id="retPickerChips" class="hidden flex-wrap items-center gap-1.5"></div>
+            <div id="retPickerResults" class="rounded-xl border border-border-table bg-white overflow-hidden"></div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2 border-t border-border-table">
+          <!-- Kartu Material Terpilih (Terkunci / Read-Only) -->
+          <div id="retSelectedCard">${buildReturSelectedCardHtml()}</div>
+          ` : `
+          <!-- MODE DARURAT OWNER (PILIH DARI MASTER MATERIAL — SEARCHABLE) -->
+          <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2">
+            <span class="material-symbols-outlined text-[18px] text-semantic-amber mt-0.5 shrink-0">warning</span>
             <div>
-              <label class="block text-xs font-bold mb-1">Kode Barang *</label>
-              <input id="retKode" list="retMatList" required onchange="WMSViewsOps.fillRetMat(this.value)" placeholder="Ketik / pilih kode barang..." class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs" />
-              <datalist id="retMatList">${mats.map(function (m) { return `<option value="${esc(m.Kode_Barang)}">${esc(m.Brand)} — ${esc(m.Deskripsi)}</option>`; }).join('')}</datalist>
+              <strong>Mode Darurat Owner Aktif:</strong> Gunakan hanya jika material belum tercatat di Riwayat Barang Keluar. Material tetap wajib dipilih dari <strong>Master Material</strong> agar kode &amp; atribut akurat.
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-amber-300 bg-amber-50/30 p-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-on-surface">1. Cari &amp; Pilih dari Master Material * <span id="retMasterCount" class="ml-1 px-2 py-0.5 rounded-full bg-white border border-border-structural font-mono-data text-[10px]"></span></span>
+              <div class="relative w-full sm:w-80">
+                <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-amber-700 text-[18px] pointer-events-none">search</span>
+                <input id="retMasterQ" type="text" autocomplete="off" value="${esc(_returMasterPicker.q)}" oninput="WMSViewsOps.retMasterSearch(this.value)" onkeydown="if(event.key==='Enter')event.preventDefault();" placeholder="Ketik kode, deskripsi, warna, brand..." class="w-full h-9 pl-9 pr-8 rounded-lg bg-white border border-border-structural text-xs" />
+                <button id="retMasterQClear" type="button" onclick="WMSViewsOps.retMasterClearQ()" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md hover:bg-slate-100 text-slate-400 flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">close</span></button>
+              </div>
+            </div>
+            <div id="retMasterResults" class="rounded-xl border border-border-table bg-white overflow-hidden"></div>
+          </div>
+
+          <div id="retMasterSelectedCard">${buildReturMasterSelectedCardHtml()}</div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label class="block text-xs font-bold mb-1">Asal Unit Produksi *</label>
+              <select id="retMasterAsal" required onchange="WMSViewsOps.syncReturForm()" class="w-full h-11 rounded-lg border-border-structural text-xs font-bold">
+                ${lines.map(function (l) { return `<option value="${esc(l.Nama_Line)}" ${sameKey(_returForm.asalMaster, l.Nama_Line) ? 'selected' : ''}>${esc(l.Nama_Line)} (${esc(l.Kategori_Unit)})</option>`; }).join('')}
+              </select>
             </div>
             <div>
-              <label class="block text-xs font-bold mb-1">PO Internal *</label>
-              <input id="retPo" list="retPoList" required placeholder="PO-INT-..." class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs" />
-              <datalist id="retPoList">${(st.masters.po || []).map(function (p) { return `<option value="${esc(p.No_PO_Internal)}"></option>`; }).join('')}</datalist>
+              <label class="block text-xs font-bold mb-1">PO Internal (Master PO) *</label>
+              <select id="retMasterPo" required onchange="WMSViewsOps.syncReturForm()" class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold">
+                <option value="">-- Pilih PO Internal --</option>
+                ${pos.map(function (p) { return `<option value="${esc(p.No_PO_Internal)}" ${sameKey(_returForm.poMaster, p.No_PO_Internal) ? 'selected' : ''}>${esc(p.No_PO_Internal)} — ${esc(p.Brand || '')}</option>`; }).join('')}
+              </select>
             </div>
-            <div><label class="block text-xs font-bold mb-1">Brand</label><input id="retBrand" type="text" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
-            <div><label class="block text-xs font-bold mb-1">Deskripsi</label><input id="retDesk" type="text" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
-            <div class="grid grid-cols-2 gap-2">
-              <div><label class="block text-xs font-bold mb-1">Ukuran</label><input id="retUkuran" type="text" value="-" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
-              <div><label class="block text-xs font-bold mb-1">Warna</label><input id="retWarna" type="text" value="-" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
+          </div>
+          `}
+
+          <!-- Detail Retur yang Diisi Operator -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-3 border-t border-border-table">
+            <div>
+              <label class="block text-xs font-bold mb-1">Nama Pengembali (Produksi) *</label>
+              <input id="retPengembali" required type="text" value="${esc(_returForm.pengembali)}" oninput="WMSViewsOps.syncReturForm()" placeholder="Nama operator / leader produksi..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold mb-1">Nama Penerima (Gudang) *</label>
+              <input id="retPenerima" required type="text" value="${esc(curPenerima)}" oninput="WMSViewsOps.syncReturForm()" class="w-full h-11 rounded-lg border-border-structural text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold mb-1">Kondisi Barang *</label>
+              <select id="retKondisi" onchange="WMSViewsOps.onReturKondisiChange(this.value)" class="w-full h-11 rounded-lg border-border-structural text-xs font-semibold">
+                <option value="Baik" ${_returForm.kondisi === 'Baik' ? 'selected' : ''}>Baik (Layak Pakai — Kembali ke Rak Asal)</option>
+                <option value="Perlu Cek" ${_returForm.kondisi === 'Perlu Cek' ? 'selected' : ''}>Perlu Pengecekan QC</option>
+                <option value="Rijek" ${_returForm.kondisi === 'Rijek' ? 'selected' : ''}>Rijek / Cacat (Arahkan ke Lokator Reject)</option>
+              </select>
             </div>
             <div>
               <label class="block text-xs font-bold mb-1">Lokator Tujuan Simpan *</label>
-              <select id="retLok" required class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold">
-                ${loks.map(function (l) { return `<option value="${esc(l.Kode_Lokator)}">${esc(l.Kode_Lokator)} (${esc(l.Tipe_Lokator)})</option>`; }).join('')}
+              <select id="retLok" required onchange="WMSViewsOps.syncReturForm()" class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold">
+                ${lokList.map(function (l) {
+                  const sub = [l.Nama_Zona, l.Rak_Baris].filter(Boolean).join(' • ');
+                  return `<option value="${esc(l.Kode_Lokator)}" ${sameKey(_returForm.lokTujuan, l.Kode_Lokator) ? 'selected' : ''}>${esc(l.Kode_Lokator)}${sub ? ' — ' + esc(sub) : ''} (${esc(l.Tipe_Lokator)})</option>`;
+                }).join('')}
               </select>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <div><label class="block text-xs font-bold mb-1">Qty Retur *</label><input id="retQty" required type="number" min="0.01" step="any" class="w-full h-11 rounded-lg border-border-structural font-mono-data font-bold text-xs" /></div>
-              <div><label class="block text-xs font-bold mb-1">Satuan</label><input id="retSatuan" value="PCS" class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
             </div>
             <div>
-              <label class="block text-xs font-bold mb-1">Kondisi Barang</label>
-              <select id="retKondisi" class="w-full h-11 rounded-lg border-border-structural text-xs font-semibold">
-                <option value="Baik">Baik (Layak Pakai)</option><option value="Perlu Cek">Perlu Pengecekan QC</option><option value="Rijek">Rijek / Cacat</option>
-              </select>
+              <label class="block text-xs font-bold mb-1 flex items-center justify-between">
+                <span>Qty Retur *</span>
+                <span class="font-mono-data text-[10px] text-on-surface-variant">Satuan: <strong id="retQtySatuan">${esc(curSatuan)}</strong></span>
+              </label>
+              <input id="retQty" required type="number" min="0.01" ${selOut ? 'max="' + selOut.sisaRetur + '"' : ''} step="any" value="${esc(_returForm.qty)}" oninput="WMSViewsOps.syncReturForm()" placeholder="${selOut ? 'Maks. ' + num(selOut.sisaRetur) + ' ' + esc(selOut.tx.Satuan || '') : 'Masukkan jumlah retur...'}" class="w-full h-11 rounded-lg border-border-structural font-mono-data font-bold text-sm" />
             </div>
-            <div><label class="block text-xs font-bold mb-1">Alasan Retur</label><input id="retAlasan" type="text" placeholder="Sisa produksi / salah ambil..." class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
+            <div>
+              <label class="block text-xs font-bold mb-1">Alasan Retur</label>
+              <input id="retAlasan" type="text" value="${esc(_returForm.alasan)}" oninput="WMSViewsOps.syncReturForm()" placeholder="Sisa produksi / salah ambil / cacat..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
+            </div>
           </div>
 
-          <div class="flex justify-end pt-2">
-            <button type="submit" class="h-11 px-6 rounded-lg bg-semantic-steel-blue hover:bg-sky-700 text-white font-bold text-xs flex items-center gap-1.5">
+          <div class="flex justify-end pt-2 border-t border-border-table">
+            <button type="submit" class="h-11 px-6 rounded-lg ${_returMode === 'owner_master' ? 'bg-semantic-amber hover:bg-amber-700' : 'bg-semantic-steel-blue hover:bg-sky-700'} text-white font-bold text-xs flex items-center gap-1.5">
               <span class="material-symbols-outlined text-[18px]">assignment_return</span>Simpan Retur &amp; Tambah Stok
             </button>
           </div>
@@ -2179,7 +3044,7 @@
             <thead>
               <tr>
                 <th class="px-4 py-3">No. Retur</th><th class="px-4 py-3">Tanggal</th><th class="px-4 py-3">Asal Produksi</th>
-                <th class="px-4 py-3">Pengembali / Penerima</th><th class="px-4 py-3">Material &amp; Lokator</th><th class="px-4 py-3 text-right">Qty</th><th class="px-4 py-3 text-right">Aksi / Report</th>
+                <th class="px-4 py-3">Pengembali / Penerima</th><th class="px-4 py-3">Material &amp; Lokator</th><th class="px-4 py-3">Alasan / Ref Slip</th><th class="px-4 py-3 text-right">Qty</th><th class="px-4 py-3 text-right">Aksi / Report</th>
               </tr>
             </thead>
             <tbody>
@@ -2188,21 +3053,26 @@
                   <td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.No_Retur)}</td>
                   <td class="px-4 py-2.5 font-mono-data">${esc(String(r.Tanggal_Retur || '').slice(0, 10))}</td>
                   <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold text-[10px]">${esc(r.Asal_Produksi)}</span></td>
-                  <td class="px-4 py-2.5">${esc(r.Nama_Pengembali)} / ${esc(r.Nama_Penerima)}</td>
-                  <td class="px-4 py-2.5 font-mono-data">${esc(r.Kode_Barang)} → <strong>${esc(r.Kode_Lokator_Tujuan)}</strong></td>
+                  <td class="px-4 py-2.5">${esc(r.Nama_Pengembali)}<div class="text-[10px] text-slate-500">Penerima: ${esc(r.Nama_Penerima)}</div></td>
+                  <td class="px-4 py-2.5"><div class="font-mono-data font-bold">${esc(r.Kode_Barang)} → ${esc(r.Kode_Lokator_Tujuan)}</div><div class="text-[10px] text-slate-500">${esc(r.No_PO_Internal)} • ${esc(r.Ukuran)}/${esc(r.Warna)}</div></td>
+                  <td class="px-4 py-2.5 text-[11px] text-on-surface-variant">${esc(r.Alasan_Retur || '-')}</td>
                   <td class="px-4 py-2.5 font-mono-data text-right font-bold text-emerald-700">+${num(r.Qty_Retur)} ${esc(r.Satuan)}</td>
                   <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
                     ${owner ? `<button onclick='WMSViewsOps.openEditReturModal(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button>` : ''}
                     <button onclick="WMSApp.openReport('retur','${esc(r.No_Retur)}')" class="h-8 px-2.5 rounded-lg border border-primary-container text-primary-container font-bold text-[11px]">PDF</button>
                   </td>
                 </tr>`;
-              }).join('') || '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Belum ada transaksi retur produksi.</td></tr>'}
+              }).join('') || '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Belum ada transaksi retur produksi.</td></tr>'}
             </tbody>
           </table>
         </div>`}
       </div>
     `;
     document.getElementById('mainContent').innerHTML = html;
+    if (_returTab === 'form') {
+      if (_returMode === 'outbound') updateReturPickerUI();
+      else updateReturMasterPickerUI();
+    }
   }
 
   function openEditReturModal(row) {
@@ -2254,38 +3124,80 @@
     renderRetur();
   }
 
-  function setReturTab(t) { _returTab = t; renderRetur(); }
-  function fillRetMat(kode) {
-    const m = (global.WMSApp.state.masters.material || []).find(function (x) { return sameKey(x.Kode_Barang, kode); });
-    if (!m) return;
-    document.getElementById('retBrand').value = m.Brand || '';
-    document.getElementById('retDesk').value = m.Deskripsi || '';
-    document.getElementById('retUkuran').value = m.Ukuran || '-';
-    document.getElementById('retWarna').value = m.Warna || '-';
-    document.getElementById('retSatuan').value = m.Satuan || 'PCS';
-  }
+  function setReturTab(t) { syncReturForm(); _returTab = t; renderRetur(); }
+  function fillRetMat() {}
   async function submitRetur(e) {
     e.preventDefault();
     const form = e.target;
+    const pengembali = document.getElementById('retPengembali').value.trim();
+    const penerima = document.getElementById('retPenerima').value.trim();
+    const lokTujuan = document.getElementById('retLok').value;
+    const qty = Number(document.getElementById('retQty').value || 0);
+    const kondisi = document.getElementById('retKondisi').value;
+    const alasanUser = document.getElementById('retAlasan').value.trim();
+
+    let payload = null;
+    if (_returMode === 'owner_master' && isOwnerUser()) {
+      const mat = (global.WMSApp.state.masters.material || []).find(function (x) { return sameKey(x.Kode_Barang, _returMasterPicker.selectedKode); });
+      const asalMaster = document.getElementById('retMasterAsal') ? document.getElementById('retMasterAsal').value : '';
+      const poMaster = document.getElementById('retMasterPo') ? document.getElementById('retMasterPo').value.trim() : '';
+      if (!mat) { global.WMSApp.toast('Pilih material dari Master Material terlebih dahulu.', 'warning'); return; }
+      if (!poMaster) { global.WMSApp.toast('Pilih PO Internal terlebih dahulu.', 'warning'); return; }
+      if (qty <= 0) { global.WMSApp.toast('Qty Retur harus lebih dari 0.', 'error'); return; }
+      payload = {
+        Asal_Produksi: asalMaster,
+        Nama_Pengembali: pengembali,
+        Nama_Penerima: penerima,
+        Kode_Barang: mat.Kode_Barang,
+        No_PO_Internal: poMaster,
+        Brand: mat.Brand || '',
+        Deskripsi: mat.Deskripsi || '',
+        Ukuran: mat.Ukuran || '-',
+        Warna: mat.Warna || '-',
+        Kode_Lokator_Tujuan: lokTujuan,
+        Qty_Retur: qty,
+        Satuan: mat.Satuan || 'PCS',
+        Kondisi_Barang: kondisi,
+        Alasan_Retur: '[Darurat Owner]' + (alasanUser ? ' ' + alasanUser : ' Retur dari ' + asalMaster)
+      };
+    } else {
+      const item = findSelectedReturOutboundItem();
+      if (!item) {
+        global.WMSApp.toast('Pilih material dari Riwayat Barang Keluar terlebih dahulu.', 'warning');
+        return;
+      }
+      if (qty <= 0 || qty > item.sisaRetur) {
+        global.WMSApp.toast('Qty Retur (' + num(qty) + ') melebihi batas sisa retur (' + num(item.sisaRetur) + ' ' + (item.tx.Satuan || '') + ') pada slip ' + item.tx.No_Slip_Keluar + '.', 'error');
+        return;
+      }
+      const tx = item.tx;
+      payload = {
+        Asal_Produksi: tx.Tujuan_Produksi,
+        Nama_Pengembali: pengembali,
+        Nama_Penerima: penerima,
+        Kode_Barang: tx.Kode_Barang,
+        No_PO_Internal: tx.No_PO_Internal || '',
+        Brand: tx.Brand || '',
+        Deskripsi: tx.Deskripsi || '',
+        Ukuran: tx.Ukuran || '-',
+        Warna: tx.Warna || '-',
+        Kode_Lokator_Tujuan: lokTujuan,
+        Qty_Retur: qty,
+        Satuan: tx.Satuan || 'PCS',
+        Kondisi_Barang: kondisi,
+        Alasan_Retur: '[Ref: ' + tx.No_Slip_Keluar + ']' + (alasanUser ? ' ' + alasanUser : ' Retur dari ' + tx.Tujuan_Produksi)
+      };
+    }
+
     setSubmitBusy(form, true, 'Menyimpan Retur...');
     try {
-      const res = await global.WMSApi.call('retur.create', {
-        Asal_Produksi: document.getElementById('retAsal').value,
-        Nama_Pengembali: document.getElementById('retPengembali').value.trim(),
-        Nama_Penerima: document.getElementById('retPenerima').value.trim(),
-        Kode_Barang: document.getElementById('retKode').value.trim(),
-        No_PO_Internal: document.getElementById('retPo').value.trim(),
-        Brand: document.getElementById('retBrand').value.trim(),
-        Deskripsi: document.getElementById('retDesk').value.trim(),
-        Ukuran: document.getElementById('retUkuran').value.trim(),
-        Warna: document.getElementById('retWarna').value.trim(),
-        Kode_Lokator_Tujuan: document.getElementById('retLok').value,
-        Qty_Retur: Number(document.getElementById('retQty').value || 0),
-        Satuan: document.getElementById('retSatuan').value.trim(),
-        Kondisi_Barang: document.getElementById('retKondisi').value,
-        Alasan_Retur: document.getElementById('retAlasan').value.trim()
-      });
+      const res = await global.WMSApi.call('retur.create', payload);
       if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+      _returPicker.selectedKey = '';
+      _returMasterPicker.selectedKode = '';
+      _returMasterPicker.q = '';
+      _returForm = { pengembali: '', penerima: '', lokTujuan: '', qty: '', kondisi: 'Baik', alasan: '', asalMaster: '', poMaster: '' };
+      resetReturPickerState();
       global.WMSApp.toast(res.message, 'success');
       await global.WMSApp.refreshData(true);
       _returTab = 'history';
@@ -2619,6 +3531,26 @@
     submitEditOutbound: submitEditOutbound,
     renderRetur: renderRetur,
     setReturTab: setReturTab,
+    setReturMode: setReturMode,
+    syncReturForm: syncReturForm,
+    retPickerOpenDrop: retPickerOpenDrop,
+    retPickerToggleDrop: retPickerToggleDrop,
+    retPickerInput: retPickerInput,
+    retPickerSelectLine: retPickerSelectLine,
+    retPickerSelectPo: retPickerSelectPo,
+    retPickerClearField: retPickerClearField,
+    retPickerReset: retPickerReset,
+    retPickerShowMore: retPickerShowMore,
+    retPickerKeydown: retPickerKeydown,
+    scanReturOutbound: scanReturOutbound,
+    selectReturOutboundItem: selectReturOutboundItem,
+    clearReturSelection: clearReturSelection,
+    fillReturMaxQty: fillReturMaxQty,
+    onReturKondisiChange: onReturKondisiChange,
+    retMasterSearch: retMasterSearch,
+    retMasterClearQ: retMasterClearQ,
+    selectReturMasterMat: selectReturMasterMat,
+    clearReturMasterMat: clearReturMasterMat,
     fillRetMat: fillRetMat,
     submitRetur: submitRetur,
     openEditReturModal: openEditReturModal,
