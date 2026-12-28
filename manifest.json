@@ -1,10 +1,18 @@
 {
-  "name": "WMS GUDANG MATERIAL",
-  "short_name": "WMS Material",
-  "description": "Warehouse Management System Gudang Material — Mobile-First Industrial Control",
+  "name": "WMS GUDANG — DIHAO MATERIAL CONTROL",
+  "short_name": "DIHAO WMS",
+  "description": "DIHAO Material Control — Warehouse Management System",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#131b2e",
   "theme_color": "#131b2e",
-  "orientation": "portrait-primary"
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "img/logo-dihao.png",
+      "sizes": "447x437",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
 }

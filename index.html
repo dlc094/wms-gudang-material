@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#131b2e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>WMS GUDANG MATERIAL — Warehouse Inventory & Material Control</title>
+  <title>WMS GUDANG — DIHAO MATERIAL CONTROL</title>
+  <link rel="icon" type="image/png" href="img/logo-dihao.png" />
+  <link rel="apple-touch-icon" href="img/logo-dihao.png" />
   <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -62,11 +64,11 @@
   <div id="loginScreen" class="hidden min-h-screen bg-primary-container industrial-grid-bg flex flex-col items-center justify-center p-4">
     <main class="w-full max-w-[420px] flex flex-col items-center">
       <header class="flex flex-col items-center text-center mb-6">
-        <div class="w-14 h-14 rounded-xl bg-tertiary-container border border-inverse-surface flex items-center justify-center mb-3 shadow-lg">
-          <span class="material-symbols-outlined text-secondary-container text-[32px]" style="font-variation-settings:'FILL' 1;">warehouse</span>
+        <div class="w-20 h-20 rounded-2xl bg-white p-2 flex items-center justify-center mb-3 shadow-xl ring-2 ring-white/20">
+          <img src="img/logo-dihao.png" alt="Logo DIHAO Luggage Indonesia" class="w-full h-full object-contain" />
         </div>
-        <h1 class="text-[22px] font-bold text-white tracking-tight">WMS GUDANG MATERIAL</h1>
-        <p class="text-xs text-on-primary-container mt-1">Warehouse Inventory &amp; Material Control System</p>
+        <h1 class="text-[22px] font-extrabold text-white tracking-tight">WMS GUDANG</h1>
+        <p class="text-[11px] font-bold text-orange-200 tracking-[0.14em] mt-1">DIHAO MATERIAL CONTROL</p>
       </header>
 
       <section class="w-full bg-white rounded-xl border border-border-structural shadow-[0_12px_32px_rgba(15,23,42,0.28)] overflow-hidden">
@@ -155,13 +157,13 @@
     <aside id="desktopSidebar" class="hidden lg:flex fixed left-0 top-0 h-full w-60 bg-primary-container border-r border-inverse-surface flex-col justify-between z-40">
       <div class="flex flex-col overflow-y-auto no-scrollbar">
         <!-- Brand -->
-        <div class="px-4 py-5 border-b border-inverse-surface flex items-center gap-3">
-          <div class="w-9 h-9 rounded-lg bg-secondary-container flex items-center justify-center text-white shrink-0">
-            <span class="material-symbols-outlined text-[20px]">warehouse</span>
+        <div class="px-3.5 py-4 border-b border-inverse-surface flex items-center gap-2.5">
+          <div class="w-11 h-11 rounded-xl bg-white p-1 shadow-md ring-1 ring-white/20 flex items-center justify-center shrink-0">
+            <img src="img/logo-dihao.png" alt="Logo DIHAO" class="w-full h-full object-contain" />
           </div>
           <div class="min-w-0">
-            <div class="text-sm font-bold text-white tracking-tight leading-none truncate">WMS GUDANG</div>
-            <div class="text-[10px] font-bold text-orange-200 tracking-widest mt-1">MATERIAL CONTROL</div>
+            <div class="text-sm font-extrabold text-white tracking-tight leading-tight truncate">WMS GUDANG</div>
+            <div class="text-[9.5px] font-bold text-orange-200 tracking-[0.06em] leading-tight mt-0.5">DIHAO MATERIAL CONTROL</div>
           </div>
         </div>
 
@@ -191,7 +193,9 @@
       <!-- STICKY TOP HEADER BAR (Desktop & Mobile) -->
       <header class="sticky top-0 z-30 h-14 lg:h-16 bg-primary-container lg:bg-white text-white lg:text-on-surface border-b border-inverse-surface lg:border-border-structural px-4 lg:px-6 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="material-symbols-outlined text-secondary-container lg:hidden">warehouse</span>
+          <div class="w-8 h-8 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0 lg:hidden shadow-sm">
+            <img src="img/logo-dihao.png" alt="Logo DIHAO" class="w-full h-full object-contain" />
+          </div>
           <div class="min-w-0">
             <h1 id="pageTitle" class="text-sm lg:text-lg font-bold truncate">Dashboard Operasional</h1>
             <p id="pageSubtitle" class="hidden lg:block text-[11px] text-on-surface-variant truncate">Pantau stok real-time, penerimaan packinglist, dan pergerakan 11 line produksi</p>
