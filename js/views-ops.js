@@ -16,12 +16,693 @@
   let _charts = [];
   let _outboundCart = [];
   let _outboundTab = 'form';
+  let _outboundForm = { tujuan: '', peminta: '', penyiap: '', catatan: '' };
   let _returTab = 'form';
   let _mutasiJenis = 'Pindah_Lokator';
+  let _mutasiForm = { qty: '', lokTujuan: '', alasan: '' };
   let _plFilter = { q: '', sumber: '', status: '' };
   let _plFormItems = [];
   let _plEditingNo = null; // null = mode tambah baru, string = mode edit Owner
   let _lastValidatedLots = [];
+
+  // State Pemilih Lot Stok Aktif (0ms Cascading Searchable Picker) untuk Outbound & Mutasi
+  const _lotPickers = {
+    out: { lok: '', lokInput: '', po: '', poInput: '', q: '', limit: 50, openDrop: '' },
+    mut: { lok: '', lokInput: '', po: '', poInput: '', q: '', limit: 50, openDrop: '' }
+  };
+
+  function normText(s) {
+    return String(s === undefined || s === null ? '' : s).trim().toUpperCase();
+  }
+  function tokenizeSearch(q) {
+    return String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  }
+  function matchesAllTokens(hayLower, tokens) {
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t.length === 1) {
+        const re = new RegExp('(?:^|[\\s\\-_/.(])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|[\\s\\-_/.),])', 'i');
+        if (!re.test(hayLower)) return false;
+      } else {
+        if (hayLower.indexOf(t) === -1) return false;
+      }
+    }
+    return true;
+  }
+  function highlightEsc(text, tokens) {
+    const str = String(text === undefined || text === null ? '' : text);
+    if (!str || !tokens || !tokens.length) return esc(str);
+    const uniq = Array.from(new Set(tokens.filter(Boolean))).sort(function (a, b) { return b.length - a.length; });
+    if (!uniq.length) return esc(str);
+    const pattern = uniq.map(function (t) { return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|');
+    const re = new RegExp(pattern, 'gi');
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = re.exec(str)) !== null) {
+      if (m.index > last) out += esc(str.slice(last, m.index));
+      out += '<mark class="wms-hl">' + esc(m[0]) + '</mark>';
+      last = m.index + m[0].length;
+      if (m[0].length === 0) break;
+    }
+    if (last < str.length) out += esc(str.slice(last));
+    return out;
+  }
+  function getActiveLots() {
+    return (global.WMSApp.state.stok || []).filter(function (s) { return Number(s.Qty_Saldo) > 0; });
+  }
+  function buildLokatorLookup() {
+    const map = {};
+    ((global.WMSApp.state.masters && global.WMSApp.state.masters.lokator) || []).forEach(function (l) {
+      const k = normText(l.Kode_Lokator);
+      if (k) map[k] = l;
+    });
+    return map;
+  }
+  function getLotLokMeta(lot, lokMap) {
+    const m = (lokMap && lokMap[normText(lot.Kode_Lokator)]) || {};
+    const zona = String(m.Nama_Zona || '').trim();
+    const rak = String(m.Rak_Baris || '').trim();
+    const parts = [zona, rak].filter(Boolean);
+    return {
+      kode: String(lot.Kode_Lokator || '').trim(),
+      zona: zona,
+      rak: rak,
+      rakLabel: parts.join(' • '),
+      tipe: String(lot.Tipe_Lokator || m.Tipe_Lokator || 'Reguler').trim()
+    };
+  }
+  function tipeBadgeCls(tipe) {
+    if (tipe === 'Reject' || tipe === 'Scrap') return 'bg-red-100 text-red-800 border-red-200';
+    if (tipe === 'Allowance') return 'bg-amber-100 text-amber-800 border-amber-200';
+    return 'bg-slate-100 text-slate-700 border-slate-200';
+  }
+
+  function resetLotPickerState(scope) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    p.lok = '';
+    p.lokInput = '';
+    p.po = '';
+    p.poInput = '';
+    p.q = '';
+    p.limit = 50;
+    p.openDrop = '';
+  }
+
+  function computeLotPickerData(scope) {
+    const p = _lotPickers[scope];
+    const activeLots = getActiveLots();
+    const lokMap = buildLokatorLookup();
+
+    // 1. Kumpulkan seluruh lokator/rak yang sedang punya stok aktif
+    const lokAgg = {};
+    activeLots.forEach(function (lot) {
+      const meta = getLotLokMeta(lot, lokMap);
+      const k = normText(meta.kode);
+      if (!lokAgg[k]) {
+        lokAgg[k] = {
+          kode: meta.kode,
+          zona: meta.zona,
+          rak: meta.rak,
+          rakLabel: meta.rakLabel,
+          tipe: meta.tipe,
+          count: 0,
+          totalQty: 0,
+          searchLower: [meta.kode, meta.zona, meta.rak, meta.tipe].join(' ').toLowerCase()
+        };
+      }
+      lokAgg[k].count++;
+      lokAgg[k].totalQty += Number(lot.Qty_Saldo || 0);
+    });
+    const allLocators = Object.keys(lokAgg).map(function (k) { return lokAgg[k]; }).sort(function (a, b) {
+      return a.kode.localeCompare(b.kode, 'id', { numeric: true, sensitivity: 'base' });
+    });
+
+    // Auto-clear lokator terkunci jika stok di lokator tersebut sudah habis
+    if (p.lok && !lokAgg[normText(p.lok)]) {
+      p.lok = '';
+      p.lokInput = '';
+      const lokEl = document.getElementById(scope + 'LokInput');
+      if (lokEl) lokEl.value = '';
+    }
+
+    // Filter Langkah 1: Lokator / Rak
+    let lotsAfterLok = activeLots;
+    const lokTokens = (!p.lok && p.lokInput.trim()) ? tokenizeSearch(p.lokInput) : [];
+    if (p.lok) {
+      const targetLok = normText(p.lok);
+      lotsAfterLok = activeLots.filter(function (lot) { return normText(lot.Kode_Lokator) === targetLok; });
+    } else if (lokTokens.length) {
+      lotsAfterLok = activeLots.filter(function (lot) {
+        const meta = getLotLokMeta(lot, lokMap);
+        return matchesAllTokens([meta.kode, meta.zona, meta.rak, meta.tipe].join(' ').toLowerCase(), lokTokens);
+      });
+    }
+
+    // 2. Kumpulkan PO Internal yang tersedia pada hasil Langkah 1 (Cascading)
+    const poAgg = {};
+    lotsAfterLok.forEach(function (lot) {
+      const poVal = String(lot.No_PO_Internal || '').trim();
+      const k = normText(poVal);
+      if (!poAgg[k]) {
+        poAgg[k] = { po: poVal, count: 0, brands: {}, searchLower: '' };
+      }
+      poAgg[k].count++;
+      if (lot.Brand) poAgg[k].brands[String(lot.Brand).trim()] = true;
+    });
+    const availablePos = Object.keys(poAgg).map(function (k) {
+      const o = poAgg[k];
+      const brandList = Object.keys(o.brands).slice(0, 3).join(', ');
+      return {
+        po: o.po,
+        count: o.count,
+        brands: brandList,
+        searchLower: [o.po, brandList].join(' ').toLowerCase()
+      };
+    }).sort(function (a, b) {
+      return a.po.localeCompare(b.po, 'id', { numeric: true, sensitivity: 'base' });
+    });
+
+    // Auto-clear PO terkunci bila PO tersebut tidak ada di lokator yang baru dipilih
+    if (p.po && !poAgg[normText(p.po)]) {
+      p.po = '';
+      p.poInput = '';
+      const poEl = document.getElementById(scope + 'PoInput');
+      if (poEl) poEl.value = '';
+    }
+
+    // Filter Langkah 2: PO Internal
+    let lotsAfterPo = lotsAfterLok;
+    const poTokens = (!p.po && p.poInput.trim()) ? tokenizeSearch(p.poInput) : [];
+    if (p.po) {
+      const targetPo = normText(p.po);
+      lotsAfterPo = lotsAfterLok.filter(function (lot) { return normText(lot.No_PO_Internal) === targetPo; });
+    } else if (poTokens.length) {
+      lotsAfterPo = lotsAfterLok.filter(function (lot) {
+        return matchesAllTokens([lot.No_PO_Internal, lot.Brand].join(' ').toLowerCase(), poTokens);
+      });
+    }
+
+    // Filter Langkah 3: Pencarian Bebas Material / Warna / Ukuran / Kode / Mandarin
+    const qTokens = tokenizeSearch(p.q);
+    let matchedLots = lotsAfterPo;
+    if (qTokens.length) {
+      matchedLots = lotsAfterPo.filter(function (lot) {
+        const meta = getLotLokMeta(lot, lokMap);
+        const hay = [
+          lot.Kode_Barang, lot.Deskripsi, lot.Nama_Mandarin, lot.Warna, lot.Ukuran,
+          lot.Brand, lot.No_PO_Internal, lot.No_Packinglist, lot.Kode_Lokator,
+          meta.zona, meta.rak, lot.Remark, lot.Satuan, lot.ID_Stok
+        ].join(' ').toLowerCase();
+        return matchesAllTokens(hay, qTokens);
+      });
+    }
+
+    matchedLots = matchedLots.slice().sort(function (a, b) {
+      const c1 = String(a.Kode_Lokator || '').localeCompare(String(b.Kode_Lokator || ''), 'id', { numeric: true, sensitivity: 'base' });
+      if (c1 !== 0) return c1;
+      const c2 = String(a.No_PO_Internal || '').localeCompare(String(b.No_PO_Internal || ''), 'id', { numeric: true, sensitivity: 'base' });
+      if (c2 !== 0) return c2;
+      const c3 = String(a.Kode_Barang || '').localeCompare(String(b.Kode_Barang || ''), 'id', { numeric: true, sensitivity: 'base' });
+      if (c3 !== 0) return c3;
+      return String(a.Warna || '').localeCompare(String(b.Warna || ''), 'id', { numeric: true, sensitivity: 'base' });
+    });
+
+    // Daftar saran dropdown combobox
+    const lokSuggestions = (!p.lok && lokTokens.length)
+      ? allLocators.filter(function (x) { return matchesAllTokens(x.searchLower, lokTokens); })
+      : allLocators;
+    const poSuggestions = (!p.po && poTokens.length)
+      ? availablePos.filter(function (x) { return matchesAllTokens(x.searchLower, poTokens); })
+      : availablePos;
+
+    return {
+      activeLots: activeLots,
+      lokMap: lokMap,
+      allLocators: allLocators,
+      availablePos: availablePos,
+      lokSuggestions: lokSuggestions,
+      poSuggestions: poSuggestions,
+      matchedLots: matchedLots,
+      qTokens: qTokens,
+      lokTokens: lokTokens,
+      poTokens: poTokens
+    };
+  }
+
+  function buildLotPickerHtml(scope, opts) {
+    const p = _lotPickers[scope];
+    return `
+      <div class="rounded-xl border border-border-structural bg-slate-50/70 p-3.5 space-y-3" data-lot-picker="${scope}">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-7 h-7 rounded-lg bg-primary-container text-white flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[16px]">manage_search</span>
+            </span>
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-on-surface flex items-center gap-2 flex-wrap">
+                <span>${esc(opts.title || 'Pilih Lot Stok Aktif')}</span>
+                <span id="${scope}PickerCount" class="px-2 py-0.5 rounded-full bg-white border border-border-structural font-mono-data text-[10px] font-bold text-primary-container"></span>
+              </div>
+              <div class="text-[10px] text-on-surface-variant">Pilih berurutan (Lokator/Rak → PO → Cari Warna/Material) atau langsung ketik di kotak pencarian.</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="${scope}PickerResetBtn" type="button" onclick="WMSViewsOps.lotPickerReset('${scope}')" class="hidden h-9 px-2.5 rounded-lg bg-white border border-border-structural hover:bg-slate-100 text-on-surface text-[11px] font-bold items-center gap-1">
+              <span class="material-symbols-outlined text-[15px]">filter_alt_off</span><span>Reset Filter</span>
+            </button>
+            <button type="button" onclick="${opts.scanFn}" class="h-9 px-3.5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-[11px] flex items-center gap-1.5 shrink-0">
+              <span class="material-symbols-outlined text-[16px]">qr_code_scanner</span><span>${esc(opts.scanLabel || 'Scan Barcode/QR Lot')}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3 Filter Bertingkat yang Semuanya Bisa Diketik -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          <!-- 1. Lokator / Rak -->
+          <div class="md:col-span-4 relative" data-lot-combo="${scope}-lok">
+            <label for="${scope}LokInput" class="block text-[11px] font-bold text-on-surface mb-1 flex items-center justify-between">
+              <span>1. Lokator &amp; Rak</span>
+              <span id="${scope}LokAvailBadge" class="text-[10px] font-mono-data font-semibold text-on-surface-variant"></span>
+            </label>
+            <div class="relative">
+              <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[17px] pointer-events-none">location_on</span>
+              <input id="${scope}LokInput" type="text" autocomplete="off" value="${esc(p.lokInput)}"
+                onfocus="WMSViewsOps.lotPickerOpenDrop('${scope}','lok')"
+                oninput="WMSViewsOps.lotPickerInput('${scope}','lok',this.value)"
+                onkeydown="WMSViewsOps.lotPickerKeydown(event,'${scope}','lok')"
+                placeholder="Pilih / ketik lokator atau rak..."
+                class="w-full h-10 pl-8 pr-14 rounded-lg bg-white border border-border-structural font-mono-data text-xs font-semibold" />
+              <button id="${scope}LokClear" type="button" onclick="WMSViewsOps.lotPickerClearField('${scope}','lok')" title="Hapus filter lokator"
+                class="hidden absolute right-7 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md hover:bg-slate-100 text-slate-400 hover:text-on-surface flex items-center justify-center">
+                <span class="material-symbols-outlined text-[15px]">close</span>
+              </button>
+              <button type="button" onclick="WMSViewsOps.lotPickerToggleDrop('${scope}','lok')" title="Buka daftar lokator"
+                class="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-8 rounded-md hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px]">expand_more</span>
+              </button>
+            </div>
+            <div id="${scope}LokDrop" class="hidden absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-border-structural rounded-xl shadow-xl max-h-64 overflow-y-auto wms-picker-scroll"></div>
+          </div>
+
+          <!-- 2. PO Internal (Cascading sesuai Lokator) -->
+          <div class="md:col-span-3 relative" data-lot-combo="${scope}-po">
+            <label for="${scope}PoInput" class="block text-[11px] font-bold text-on-surface mb-1 flex items-center justify-between">
+              <span>2. PO Internal</span>
+              <span id="${scope}PoAvailBadge" class="text-[10px] font-mono-data font-semibold text-sky-700"></span>
+            </label>
+            <div class="relative">
+              <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[17px] pointer-events-none">receipt_long</span>
+              <input id="${scope}PoInput" type="text" autocomplete="off" value="${esc(p.poInput)}"
+                onfocus="WMSViewsOps.lotPickerOpenDrop('${scope}','po')"
+                oninput="WMSViewsOps.lotPickerInput('${scope}','po',this.value)"
+                onkeydown="WMSViewsOps.lotPickerKeydown(event,'${scope}','po')"
+                placeholder="Ketik / pilih PO..."
+                class="w-full h-10 pl-8 pr-14 rounded-lg bg-white border border-border-structural font-mono-data text-xs font-semibold" />
+              <button id="${scope}PoClear" type="button" onclick="WMSViewsOps.lotPickerClearField('${scope}','po')" title="Hapus filter PO"
+                class="hidden absolute right-7 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md hover:bg-slate-100 text-slate-400 hover:text-on-surface flex items-center justify-center">
+                <span class="material-symbols-outlined text-[15px]">close</span>
+              </button>
+              <button type="button" onclick="WMSViewsOps.lotPickerToggleDrop('${scope}','po')" title="Buka daftar PO"
+                class="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-8 rounded-md hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px]">expand_more</span>
+              </button>
+            </div>
+            <div id="${scope}PoDrop" class="hidden absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-border-structural rounded-xl shadow-xl max-h-64 overflow-y-auto wms-picker-scroll"></div>
+          </div>
+
+          <!-- 3. Cari Material / Warna / Ukuran / Kode -->
+          <div class="md:col-span-5">
+            <label for="${scope}QInput" class="block text-[11px] font-bold text-on-surface mb-1">3. Cari Material / Warna / Ukuran / Kode</label>
+            <div class="relative">
+              <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-secondary-container text-[18px] pointer-events-none">search</span>
+              <input id="${scope}QInput" type="text" autocomplete="off" value="${esc(p.q)}"
+                oninput="WMSViewsOps.lotPickerInput('${scope}','q',this.value)"
+                onkeydown="WMSViewsOps.lotPickerKeydown(event,'${scope}','q')"
+                placeholder="Ketik warna (mis. mint green), kode, ukuran, brand..."
+                class="w-full h-10 pl-9 pr-8 rounded-lg bg-white border border-border-structural text-xs" />
+              <button id="${scope}QClear" type="button" onclick="WMSViewsOps.lotPickerClearField('${scope}','q')" title="Bersihkan pencarian"
+                class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md hover:bg-slate-100 text-slate-400 hover:text-on-surface flex items-center justify-center">
+                <span class="material-symbols-outlined text-[15px]">close</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Filter Chips -->
+        <div id="${scope}PickerChips" class="hidden flex-wrap items-center gap-1.5"></div>
+
+        <!-- Daftar Hasil Lot Instan -->
+        <div id="${scope}PickerResults" class="rounded-xl border border-border-table bg-white overflow-hidden"></div>
+      </div>`;
+  }
+
+  function updateLotPickerUI(scope) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    const resEl = document.getElementById(scope + 'PickerResults');
+    if (!resEl) return;
+
+    const data = computeLotPickerData(scope);
+    const hasFilter = !!(p.lok || p.lokInput.trim() || p.po || p.poInput.trim() || p.q.trim());
+
+    // Counter & badges
+    const cntEl = document.getElementById(scope + 'PickerCount');
+    if (cntEl) {
+      cntEl.textContent = data.matchedLots.length + ' / ' + data.activeLots.length + ' lot';
+    }
+    const lokAvail = document.getElementById(scope + 'LokAvailBadge');
+    if (lokAvail) lokAvail.textContent = data.allLocators.length + ' lokator';
+    const poAvail = document.getElementById(scope + 'PoAvailBadge');
+    if (poAvail) poAvail.textContent = data.availablePos.length + ' PO' + (p.lok ? ' di lokator ini' : '');
+
+    // Reset button & clear X buttons & locked visual borders
+    const resetBtn = document.getElementById(scope + 'PickerResetBtn');
+    if (resetBtn) {
+      resetBtn.classList.toggle('hidden', !hasFilter);
+      resetBtn.classList.toggle('inline-flex', hasFilter);
+    }
+    const lokClear = document.getElementById(scope + 'LokClear');
+    if (lokClear) lokClear.classList.toggle('hidden', !(p.lok || p.lokInput));
+    const poClear = document.getElementById(scope + 'PoClear');
+    if (poClear) poClear.classList.toggle('hidden', !(p.po || p.poInput));
+    const qClear = document.getElementById(scope + 'QClear');
+    if (qClear) qClear.classList.toggle('hidden', !p.q);
+
+    const lokInp = document.getElementById(scope + 'LokInput');
+    if (lokInp) {
+      lokInp.classList.toggle('border-secondary-container', !!p.lok);
+      lokInp.classList.toggle('bg-orange-50/40', !!p.lok);
+    }
+    const poInp = document.getElementById(scope + 'PoInput');
+    if (poInp) {
+      poInp.classList.toggle('border-sky-600', !!p.po);
+      poInp.classList.toggle('bg-sky-50/40', !!p.po);
+    }
+
+    // Active Filter Chips
+    const chipsEl = document.getElementById(scope + 'PickerChips');
+    if (chipsEl) {
+      const chips = [];
+      if (p.lok) {
+        chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-100 text-orange-900 border border-orange-300 text-[11px] font-bold font-mono-data">Lokator: ${esc(p.lok)} <button type="button" onclick="WMSViewsOps.lotPickerClearField('${scope}','lok')" class="hover:text-red-700 leading-none">×</button></span>`);
+      } else if (p.lokInput.trim()) {
+        chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 text-orange-900 border border-orange-200 text-[11px] font-semibold">Lokator/Rak: "${esc(p.lokInput.trim())}" <button type="button" onclick="WMSViewsOps.lotPickerClearField('${scope}','lok')" class="hover:text-red-700 leading-none">×</button></span>`);
+      }
+      if (p.po) {
+        chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 border border-sky-300 text-[11px] font-bold font-mono-data">PO: ${esc(p.po)} <button type="button" onclick="WMSViewsOps.lotPickerClearField('${scope}','po')" class="hover:text-red-700 leading-none">×</button></span>`);
+      } else if (p.poInput.trim()) {
+        chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 text-sky-900 border border-sky-200 text-[11px] font-semibold">PO: "${esc(p.poInput.trim())}" <button type="button" onclick="WMSViewsOps.lotPickerClearField('${scope}','po')" class="hover:text-red-700 leading-none">×</button></span>`);
+      }
+      if (p.q.trim()) {
+        chips.push(`<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-semibold">Cari: "${esc(p.q.trim())}" <button type="button" onclick="WMSViewsOps.lotPickerClearField('${scope}','q')" class="hover:text-red-700 leading-none">×</button></span>`);
+      }
+      chipsEl.innerHTML = chips.join('');
+      chipsEl.classList.toggle('hidden', !chips.length);
+      chipsEl.classList.toggle('flex', !!chips.length);
+    }
+
+    // Dropdown Lokator
+    const lokDrop = document.getElementById(scope + 'LokDrop');
+    if (lokDrop) {
+      if (p.openDrop === 'lok') {
+        lokDrop.classList.remove('hidden');
+        const allItem = `<button type="button" data-val="" onclick="WMSViewsOps.lotPickerSelectLok('${scope}',this)" class="w-full px-3 py-2 text-left text-xs hover:bg-slate-50 border-b border-border-table flex items-center justify-between ${!p.lok ? 'bg-orange-50/70 font-bold text-primary-container' : 'text-on-surface-variant'}">
+          <span>Semua Lokator / Rak</span>
+          <span class="font-mono-data text-[10px] px-1.5 py-0.5 rounded bg-slate-100">${data.activeLots.length} lot</span>
+        </button>`;
+        const itemsHtml = data.lokSuggestions.length ? data.lokSuggestions.map(function (x) {
+          const sel = p.lok && normText(p.lok) === normText(x.kode);
+          return `<button type="button" data-val="${esc(x.kode)}" onclick="WMSViewsOps.lotPickerSelectLok('${scope}',this)" class="w-full px-3 py-2 text-left hover:bg-orange-50/70 border-b border-border-table/60 last:border-b-0 flex items-center justify-between gap-2 ${sel ? 'bg-orange-50' : ''}">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-mono-data font-bold text-xs text-on-surface">${highlightEsc(x.kode, data.lokTokens)}</span>
+                <span class="px-1.5 py-0.5 rounded-full border text-[9px] font-bold ${tipeBadgeCls(x.tipe)}">${esc(x.tipe)}</span>
+                ${sel ? '<span class="text-[10px] font-bold text-secondary-container">✓ Dipilih</span>' : ''}
+              </div>
+              ${x.rakLabel ? `<div class="text-[10px] text-on-surface-variant truncate mt-0.5">${highlightEsc(x.rakLabel, data.lokTokens)}</div>` : ''}
+            </div>
+            <span class="font-mono-data text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-on-surface shrink-0">${x.count} lot</span>
+          </button>`;
+        }).join('') : '<div class="px-3 py-4 text-center text-xs text-slate-400">Lokator / rak tidak ditemukan.</div>';
+        lokDrop.innerHTML = allItem + itemsHtml;
+      } else {
+        lokDrop.classList.add('hidden');
+      }
+    }
+
+    // Dropdown PO Internal (Cascading)
+    const poDrop = document.getElementById(scope + 'PoDrop');
+    if (poDrop) {
+      if (p.openDrop === 'po') {
+        poDrop.classList.remove('hidden');
+        const allPoItem = `<button type="button" data-val="" onclick="WMSViewsOps.lotPickerSelectPo('${scope}',this)" class="w-full px-3 py-2 text-left text-xs hover:bg-slate-50 border-b border-border-table flex items-center justify-between ${!p.po ? 'bg-sky-50/70 font-bold text-primary-container' : 'text-on-surface-variant'}">
+          <span>Semua PO Internal${p.lok ? ' di ' + esc(p.lok) : ''}</span>
+          <span class="font-mono-data text-[10px] px-1.5 py-0.5 rounded bg-slate-100">${data.availablePos.length} PO</span>
+        </button>`;
+        const poItemsHtml = data.poSuggestions.length ? data.poSuggestions.map(function (x) {
+          const sel = p.po && normText(p.po) === normText(x.po);
+          return `<button type="button" data-val="${esc(x.po)}" onclick="WMSViewsOps.lotPickerSelectPo('${scope}',this)" class="w-full px-3 py-2 text-left hover:bg-sky-50/70 border-b border-border-table/60 last:border-b-0 flex items-center justify-between gap-2 ${sel ? 'bg-sky-50' : ''}">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="font-mono-data font-bold text-xs text-on-surface">${highlightEsc(x.po || '(Tanpa PO)', data.poTokens)}</span>
+                ${sel ? '<span class="text-[10px] font-bold text-sky-700">✓ Dipilih</span>' : ''}
+              </div>
+              ${x.brands ? `<div class="text-[10px] text-on-surface-variant truncate">${highlightEsc(x.brands, data.poTokens)}</div>` : ''}
+            </div>
+            <span class="font-mono-data text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-on-surface shrink-0">${x.count} lot</span>
+          </button>`;
+        }).join('') : '<div class="px-3 py-4 text-center text-xs text-slate-400">Tidak ada PO sesuai filter ini.</div>';
+        poDrop.innerHTML = allPoItem + poItemsHtml;
+      } else {
+        poDrop.classList.add('hidden');
+      }
+    }
+
+    // Daftar Hasil Lot
+    const visible = data.matchedLots.slice(0, p.limit);
+    const hlTokens = data.qTokens;
+    if (!visible.length) {
+      resEl.innerHTML = `
+        <div class="px-4 py-7 text-center space-y-2">
+          <span class="material-symbols-outlined text-[28px] text-slate-300">inventory_2</span>
+          <div class="text-xs font-bold text-on-surface">${data.activeLots.length ? 'Tidak ada lot stok yang cocok dengan filter Anda' : 'Belum ada stok aktif di gudang'}</div>
+          ${hasFilter ? `<button type="button" onclick="WMSViewsOps.lotPickerReset('${scope}')" class="h-8 px-3 rounded-lg bg-primary-container text-white text-[11px] font-bold">Reset Semua Filter</button>` : ''}
+        </div>`;
+      return;
+    }
+
+    const rowsHtml = visible.map(function (lot) {
+      const meta = getLotLokMeta(lot, data.lokMap);
+      const isOut = scope === 'out';
+      const inCart = isOut && _outboundCart.some(function (c) { return sameKey(c.ID_Stok, lot.ID_Stok); });
+      const isMutSel = !isOut && sameKey(_mutasiPresetLot, lot.ID_Stok);
+      const rowBg = isMutSel ? 'bg-orange-50/80 ring-1 ring-inset ring-secondary-container' : (inCart ? 'bg-emerald-50/50' : 'hover:bg-slate-50');
+      const actionBtn = isOut
+        ? (inCart
+            ? `<button type="button" data-id="${esc(lot.ID_Stok)}" onclick="WMSViewsOps.focusOutboundCartLot(this)" class="h-9 px-3 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 font-bold text-[11px] flex items-center gap-1 shrink-0" title="Klik untuk ubah Qty di keranjang"><span class="material-symbols-outlined text-[15px]">check_circle</span><span>Di Keranjang</span></button>`
+            : `<button type="button" data-id="${esc(lot.ID_Stok)}" onclick="WMSViewsOps.lotPickerPick('${scope}',this)" class="h-9 px-3.5 rounded-lg bg-primary-container hover:bg-secondary-container text-white font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors"><span class="material-symbols-outlined text-[15px]">add</span><span>Tambah</span></button>`)
+        : (isMutSel
+            ? `<button type="button" data-id="${esc(lot.ID_Stok)}" onclick="event.stopPropagation();WMSViewsOps.lotPickerPick('${scope}',this)" class="h-9 px-3 rounded-lg bg-secondary-container text-white font-bold text-[11px] flex items-center gap-1 shrink-0"><span class="material-symbols-outlined text-[15px]">check_circle</span><span>Terpilih</span></button>`
+            : `<button type="button" data-id="${esc(lot.ID_Stok)}" onclick="event.stopPropagation();WMSViewsOps.lotPickerPick('${scope}',this)" class="h-9 px-3.5 rounded-lg bg-primary-container hover:bg-secondary-container text-white font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors"><span>Pilih Lot</span></button>`);
+
+      const rowClickAttr = !isOut ? `data-id="${esc(lot.ID_Stok)}" onclick="WMSViewsOps.lotPickerPick('${scope}',this)"` : '';
+      return `
+        <div ${rowClickAttr} class="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${!isOut ? 'cursor-pointer' : ''} ${rowBg}">
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded bg-primary-container text-white font-mono-data font-bold text-[11px]">${highlightEsc(meta.kode, hlTokens)}</span>
+              ${meta.rakLabel ? `<span class="text-[10px] text-on-surface-variant font-medium">${highlightEsc(meta.rakLabel, hlTokens)}</span>` : ''}
+              ${meta.tipe && meta.tipe !== 'Reguler' ? `<span class="px-1.5 py-0.5 rounded-full border text-[9px] font-bold ${tipeBadgeCls(meta.tipe)}">${esc(meta.tipe)}</span>` : ''}
+              <span class="font-mono-data font-bold text-xs text-on-surface">${highlightEsc(lot.Kode_Barang, hlTokens)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-900 font-mono-data text-[10px] font-bold">${highlightEsc(lot.No_PO_Internal || '-', hlTokens)}</span>
+              ${lot.Brand ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">${highlightEsc(lot.Brand, hlTokens)}</span>` : ''}
+              ${lot.Remark === 'Allowance' ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-bold">Allowance</span>` : ''}
+            </div>
+            <div class="text-xs text-on-surface flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="text-on-surface-variant">${highlightEsc(lot.Deskripsi || '-', hlTokens)}${lot.Nama_Mandarin ? ' <span class="text-sky-700">(' + highlightEsc(lot.Nama_Mandarin, hlTokens) + ')</span>' : ''}</span>
+              <span class="text-slate-300">•</span>
+              <span class="font-mono-data text-[11px] font-semibold text-on-surface">${highlightEsc(lot.Ukuran || '-', hlTokens)}</span>
+              <span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-on-surface font-bold text-[11px]">${highlightEsc(lot.Warna || '-', hlTokens)}</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-border-table/60">
+            <div class="text-left sm:text-right">
+              <div class="text-[9px] uppercase font-bold text-on-surface-variant">Saldo Aktif</div>
+              <div class="font-mono-data text-xs font-extrabold text-emerald-700">${num(lot.Qty_Saldo)} ${esc(lot.Satuan)}</div>
+            </div>
+            ${actionBtn}
+          </div>
+        </div>`;
+    }).join('');
+
+    const remaining = data.matchedLots.length - visible.length;
+    const moreBar = remaining > 0
+      ? `<div class="px-3.5 py-2 bg-slate-50 border-t border-border-table flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-variant">
+          <span>Menampilkan <strong>${visible.length}</strong> dari <strong>${data.matchedLots.length}</strong> lot — gunakan filter Lokator, PO, atau ketik warna untuk mempersempit hasil.</span>
+          <button type="button" onclick="WMSViewsOps.lotPickerShowMore('${scope}')" class="h-7 px-3 rounded-lg bg-white border border-border-structural hover:bg-slate-100 font-bold text-primary-container">+ Tampilkan 50 lagi (${remaining} sisa)</button>
+        </div>`
+      : '';
+
+    resEl.innerHTML = `<div class="max-h-72 overflow-y-auto divide-y divide-border-table wms-picker-scroll">${rowsHtml}</div>${moreBar}`;
+  }
+
+  function lotPickerOpenDrop(scope, field) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    p.openDrop = field;
+    updateLotPickerUI(scope);
+  }
+  function lotPickerToggleDrop(scope, field) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    p.openDrop = (p.openDrop === field) ? '' : field;
+    updateLotPickerUI(scope);
+    if (p.openDrop) {
+      const inp = document.getElementById(scope + (field === 'lok' ? 'LokInput' : 'PoInput'));
+      if (inp) inp.focus();
+    }
+  }
+  function lotPickerInput(scope, field, val) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    p.limit = 50;
+    if (field === 'lok') {
+      p.lok = '';
+      p.lokInput = val;
+      p.openDrop = 'lok';
+    } else if (field === 'po') {
+      p.po = '';
+      p.poInput = val;
+      p.openDrop = 'po';
+    } else if (field === 'q') {
+      p.q = val;
+      p.openDrop = '';
+    }
+    updateLotPickerUI(scope);
+  }
+  function lotPickerSelectLok(scope, btn) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    const val = btn.getAttribute('data-val') || '';
+    p.lok = val;
+    p.lokInput = val;
+    p.limit = 50;
+    p.openDrop = '';
+    const inp = document.getElementById(scope + 'LokInput');
+    if (inp) inp.value = val;
+    updateLotPickerUI(scope);
+  }
+  function lotPickerSelectPo(scope, btn) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    const val = btn.getAttribute('data-val') || '';
+    p.po = val;
+    p.poInput = val;
+    p.limit = 50;
+    p.openDrop = '';
+    const inp = document.getElementById(scope + 'PoInput');
+    if (inp) inp.value = val;
+    updateLotPickerUI(scope);
+  }
+  function lotPickerClearField(scope, field) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    p.limit = 50;
+    if (field === 'lok') {
+      p.lok = '';
+      p.lokInput = '';
+      const inp = document.getElementById(scope + 'LokInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+    } else if (field === 'po') {
+      p.po = '';
+      p.poInput = '';
+      const inp = document.getElementById(scope + 'PoInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+    } else if (field === 'q') {
+      p.q = '';
+      const inp = document.getElementById(scope + 'QInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+    }
+    p.openDrop = '';
+    updateLotPickerUI(scope);
+  }
+  function lotPickerReset(scope) {
+    resetLotPickerState(scope);
+    ['LokInput', 'PoInput', 'QInput'].forEach(function (suf) {
+      const inp = document.getElementById(scope + suf);
+      if (inp) inp.value = '';
+    });
+    updateLotPickerUI(scope);
+  }
+  function lotPickerShowMore(scope) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    p.limit += 50;
+    updateLotPickerUI(scope);
+  }
+  function lotPickerKeydown(e, scope, field) {
+    const p = _lotPickers[scope];
+    if (!p) return;
+    if (e.key === 'Escape') {
+      p.openDrop = '';
+      updateLotPickerUI(scope);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault(); // Cegah form utama tersubmit saat mengetik filter
+      const data = computeLotPickerData(scope);
+      if (field === 'lok') {
+        if (data.lokSuggestions.length) {
+          p.lok = data.lokSuggestions[0].kode;
+          p.lokInput = p.lok;
+          p.openDrop = '';
+          const inp = document.getElementById(scope + 'LokInput');
+          if (inp) inp.value = p.lok;
+          updateLotPickerUI(scope);
+        }
+      } else if (field === 'po') {
+        if (data.poSuggestions.length) {
+          p.po = data.poSuggestions[0].po;
+          p.poInput = p.po;
+          p.openDrop = '';
+          const inp = document.getElementById(scope + 'PoInput');
+          if (inp) inp.value = p.po;
+          updateLotPickerUI(scope);
+        }
+      } else if (field === 'q') {
+        if (data.matchedLots.length === 1) {
+          const single = data.matchedLots[0];
+          if (scope === 'out') addLotToOutbound(single.ID_Stok);
+          else if (scope === 'mut') selectMutasiLot(single.ID_Stok);
+        }
+      }
+    }
+  }
+  function lotPickerPick(scope, btn) {
+    const id = btn && btn.getAttribute('data-id');
+    if (!id) return;
+    if (scope === 'out') addLotToOutbound(id);
+    else if (scope === 'mut') selectMutasiLot(id);
+  }
+
+  // Tutup dropdown combobox saat klik di luar
+  document.addEventListener('click', function (e) {
+    const inCombo = e.target && e.target.closest ? e.target.closest('[data-lot-combo]') : null;
+    const activeComboId = inCombo ? inCombo.getAttribute('data-lot-combo') : '';
+    ['out', 'mut'].forEach(function (scope) {
+      const p = _lotPickers[scope];
+      if (!p || !p.openDrop) return;
+      if (activeComboId !== (scope + '-' + p.openDrop)) {
+        p.openDrop = '';
+        const drop1 = document.getElementById(scope + 'LokDrop');
+        const drop2 = document.getElementById(scope + 'PoDrop');
+        if (drop1) drop1.classList.add('hidden');
+        if (drop2) drop2.classList.add('hidden');
+      }
+    });
+  });
 
   function esc(s) {
     return String(s === undefined || s === null ? '' : s)
@@ -1121,11 +1802,72 @@
     global.WMSApp.go('outbound');
   }
 
+  function syncOutboundForm() {
+    const t = document.getElementById('outTujuan');
+    const pm = document.getElementById('outPeminta');
+    const pn = document.getElementById('outPenyiap');
+    const ct = document.getElementById('outCatatan');
+    if (t) _outboundForm.tujuan = t.value;
+    if (pm) _outboundForm.peminta = pm.value;
+    if (pn) _outboundForm.penyiap = pn.value;
+    if (ct) _outboundForm.catatan = ct.value;
+  }
+
+  function buildOutboundCartRowsHtml() {
+    if (!_outboundCart.length) {
+      return '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Belum ada item di keranjang pengeluaran. Filter Lokator/PO/Warna di atas lalu klik <strong>+ Tambah</strong>, atau Scan QR Lot.</td></tr>';
+    }
+    const lokMap = buildLokatorLookup();
+    return _outboundCart.map(function (c, idx) {
+      const over = Number(c.Qty_Keluar) > Number(c.lot.Qty_Saldo);
+      const meta = getLotLokMeta(c.lot, lokMap);
+      return `<tr data-cart-id="${esc(c.ID_Stok)}">
+        <td class="px-3 py-2.5">
+          <div class="font-mono-data font-bold text-on-surface">${esc(c.lot.Kode_Lokator)}</div>
+          ${meta.rakLabel ? `<div class="text-[10px] text-slate-500">${esc(meta.rakLabel)}</div>` : ''}
+        </td>
+        <td class="px-3 py-2.5 font-mono-data"><strong>${esc(c.lot.Kode_Barang)}</strong><div class="text-[10px] text-slate-500">${esc(c.lot.No_PO_Internal)}</div></td>
+        <td class="px-3 py-2.5">
+          <div class="font-medium text-on-surface">${esc(c.lot.Brand)}${c.lot.Deskripsi ? ' — ' + esc(c.lot.Deskripsi) : ''}</div>
+          <div class="text-[11px] text-on-surface-variant">${esc(c.lot.Ukuran)} / <strong class="text-on-surface">${esc(c.lot.Warna)}</strong></div>
+        </td>
+        <td class="px-3 py-2.5 font-mono-data text-right font-bold text-emerald-700">${num(c.lot.Qty_Saldo)} ${esc(c.lot.Satuan)}</td>
+        <td class="px-3 py-2.5">
+          <input data-cart-qty="${esc(c.ID_Stok)}" type="number" min="0.01" max="${c.lot.Qty_Saldo}" step="any" value="${c.Qty_Keluar}" oninput="WMSViewsOps.updOutboundQty(${idx},this.value,this)" class="w-full h-10 rounded-lg font-mono-data font-bold text-xs ${over ? 'border-2 border-red-600 bg-red-50' : 'border-border-structural'}" required />
+        </td>
+        <td class="px-3 py-2.5 text-right"><button type="button" onclick="WMSViewsOps.delOutboundItem(${idx})" class="text-red-600 hover:bg-red-50 rounded-lg p-1.5" title="Hapus dari keranjang"><span class="material-symbols-outlined text-[18px]">delete</span></button></td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderOutboundCartOnly() {
+    const tbody = document.getElementById('outCartTbody');
+    if (tbody) tbody.innerHTML = buildOutboundCartRowsHtml();
+    const badge = document.getElementById('outCartCount');
+    if (badge) badge.textContent = _outboundCart.length + ' item';
+    updateLotPickerUI('out');
+  }
+
+  function focusOutboundCartLot(btn) {
+    const id = btn && btn.getAttribute('data-id');
+    if (!id) return;
+    const all = document.querySelectorAll('[data-cart-qty]');
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].getAttribute('data-cart-qty') === id) {
+        all[i].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        all[i].focus();
+        try { all[i].select(); } catch (e) {}
+        break;
+      }
+    }
+  }
+
   function renderOutbound() {
     const st = global.WMSApp.state;
     const owner = isOwnerUser();
     const lines = st.masters.produksi || [];
-    const activeLots = (st.stok || []).filter(function (s) { return Number(s.Qty_Saldo) > 0; });
+    const curTujuan = _outboundForm.tujuan || (lines[0] ? lines[0].Nama_Line : '');
+    const curPenyiap = _outboundForm.penyiap !== '' ? _outboundForm.penyiap : ((st.user && st.user.nama) || '');
 
     const html = `
       <div class="wms-view-enter space-y-4">
@@ -1139,63 +1881,53 @@
           <div class="wms-card p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div>
               <label class="block text-xs font-bold mb-1">Tujuan Unit Produksi (11 Line) *</label>
-              <select id="outTujuan" required class="w-full h-11 rounded-lg border-border-structural text-xs font-bold">
-                ${lines.map(function (l) { return `<option value="${esc(l.Nama_Line)}">${esc(l.Nama_Line)} (${esc(l.Kategori_Unit)})</option>`; }).join('')}
+              <select id="outTujuan" required onchange="WMSViewsOps.syncOutboundForm()" class="w-full h-11 rounded-lg border-border-structural text-xs font-bold">
+                ${lines.map(function (l) { return `<option value="${esc(l.Nama_Line)}" ${sameKey(curTujuan, l.Nama_Line) ? 'selected' : ''}>${esc(l.Nama_Line)} (${esc(l.Kategori_Unit)})</option>`; }).join('')}
               </select>
             </div>
             <div>
               <label class="block text-xs font-bold mb-1">Nama Peminta Material (Produksi) *</label>
-              <input id="outPeminta" required type="text" placeholder="Nama leader / operator produksi..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
+              <input id="outPeminta" required type="text" value="${esc(_outboundForm.peminta)}" oninput="WMSViewsOps.syncOutboundForm()" placeholder="Nama leader / operator produksi..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
             </div>
             <div>
               <label class="block text-xs font-bold mb-1">Nama Penyiap (Staff Gudang) *</label>
-              <input id="outPenyiap" required type="text" value="${esc((st.user && st.user.nama) || '')}" class="w-full h-11 rounded-lg border-border-structural text-xs" />
+              <input id="outPenyiap" required type="text" value="${esc(curPenyiap)}" oninput="WMSViewsOps.syncOutboundForm()" class="w-full h-11 rounded-lg border-border-structural text-xs" />
             </div>
             <div>
               <label class="block text-xs font-bold mb-1">Catatan / No. SPK</label>
-              <input id="outCatatan" type="text" placeholder="Shift 1 / SPK..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
+              <input id="outCatatan" type="text" value="${esc(_outboundForm.catatan)}" oninput="WMSViewsOps.syncOutboundForm()" placeholder="Shift 1 / SPK..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
             </div>
           </div>
 
-          <div class="wms-card p-4 space-y-3">
-            <div class="flex flex-col sm:flex-row gap-2">
-              <button type="button" onclick="WMSViewsOps.scanAddOutbound()" class="h-11 px-4 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0">
-                <span class="material-symbols-outlined text-[18px]">qr_code_scanner</span>Scan Barcode/QR Lot
-              </button>
-              <select id="outPickLot" class="flex-1 h-11 rounded-lg border-border-structural font-mono-data text-xs">
-                <option value="">-- Pilih Lot Stok Aktif (Lokator | PO | Kode | Warna | Saldo) --</option>
-                ${activeLots.map(function (l) {
-                  return `<option value="${esc(l.ID_Stok)}">[${esc(l.Kode_Lokator)}] ${esc(l.Kode_Barang)} | ${esc(l.No_PO_Internal)} | ${esc(l.Ukuran)}/${esc(l.Warna)} | Saldo: ${num(l.Qty_Saldo)} ${esc(l.Satuan)}</option>`;
-                }).join('')}
-              </select>
-              <button type="button" onclick="WMSViewsOps.addSelectedOutbound()" class="h-11 px-4 rounded-lg bg-primary-container text-white font-bold text-xs shrink-0">+ Tambah</button>
-            </div>
+          <div class="wms-card p-4 space-y-4">
+            ${buildLotPickerHtml('out', {
+              title: 'Pilih Lot Stok Aktif untuk Dikeluarkan',
+              scanFn: 'WMSViewsOps.scanAddOutbound()',
+              scanLabel: 'Scan Barcode/QR Lot'
+            })}
 
-            <div class="overflow-x-auto">
-              <table class="wms-table w-full text-left text-xs">
-                <thead>
-                  <tr>
-                    <th class="px-3 py-2">Lokator Asal</th><th class="px-3 py-2">PO Internal &amp; Kode</th>
-                    <th class="px-3 py-2">Brand / Uk / Warna</th><th class="px-3 py-2 text-right">Saldo</th>
-                    <th class="px-3 py-2 w-36">Qty Keluar *</th><th class="px-3 py-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${_outboundCart.length ? _outboundCart.map(function (c, idx) {
-                    const over = Number(c.Qty_Keluar) > Number(c.lot.Qty_Saldo);
-                    return `<tr>
-                      <td class="px-3 py-2.5 font-mono-data font-bold">${esc(c.lot.Kode_Lokator)}</td>
-                      <td class="px-3 py-2.5 font-mono-data"><strong>${esc(c.lot.Kode_Barang)}</strong><div class="text-[10px] text-slate-500">${esc(c.lot.No_PO_Internal)}</div></td>
-                      <td class="px-3 py-2.5">${esc(c.lot.Brand)} — ${esc(c.lot.Ukuran)} / ${esc(c.lot.Warna)}</td>
-                      <td class="px-3 py-2.5 font-mono-data text-right font-bold text-emerald-700">${num(c.lot.Qty_Saldo)} ${esc(c.lot.Satuan)}</td>
-                      <td class="px-3 py-2.5">
-                        <input type="number" min="0.01" max="${c.lot.Qty_Saldo}" step="any" value="${c.Qty_Keluar}" oninput="WMSViewsOps.updOutboundQty(${idx},this.value)" class="w-full h-10 rounded-lg font-mono-data font-bold text-xs ${over ? 'border-2 border-red-600 bg-red-50' : 'border-border-structural'}" required />
-                      </td>
-                      <td class="px-3 py-2.5 text-right"><button type="button" onclick="WMSViewsOps.delOutboundItem(${idx})" class="text-red-600 p-1"><span class="material-symbols-outlined text-[18px]">delete</span></button></td>
-                    </tr>`;
-                  }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Belum ada item di keranjang pengeluaran. Scan QR Lot atau pilih material di atas.</td></tr>'}
-                </tbody>
-              </table>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-on-surface flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[17px] text-secondary-container">shopping_cart_checkout</span>
+                  <span>Keranjang Pengeluaran</span>
+                  <span id="outCartCount" class="px-2 py-0.5 rounded-full bg-orange-100 text-secondary-container font-mono-data text-[10px] font-extrabold">${_outboundCart.length} item</span>
+                </span>
+              </div>
+              <div class="overflow-x-auto rounded-xl border border-border-table">
+                <table class="wms-table w-full text-left text-xs">
+                  <thead>
+                    <tr>
+                      <th class="px-3 py-2">Lokator Asal</th><th class="px-3 py-2">PO Internal &amp; Kode</th>
+                      <th class="px-3 py-2">Material / Uk / Warna</th><th class="px-3 py-2 text-right">Saldo</th>
+                      <th class="px-3 py-2 w-36">Qty Keluar *</th><th class="px-3 py-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="outCartTbody">
+                    ${buildOutboundCartRowsHtml()}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <div class="flex justify-end gap-2 pt-2 border-t border-border-table">
@@ -1236,6 +1968,7 @@
       </div>
     `;
     document.getElementById('mainContent').innerHTML = html;
+    if (_outboundTab === 'form') updateLotPickerUI('out');
   }
 
   function openEditOutboundModal(row) {
@@ -1278,23 +2011,48 @@
     renderOutbound();
   }
 
-  function setOutboundTab(t) { _outboundTab = t; renderOutbound(); }
+  function setOutboundTab(t) { syncOutboundForm(); _outboundTab = t; renderOutbound(); }
   function addLotToOutbound(code) {
-    const q = String(code || '').trim().toUpperCase();
-    const lot = (global.WMSApp.state.stok || []).find(function (s) {
-      return Number(s.Qty_Saldo) > 0 && (String(s.ID_Stok).toUpperCase() === q || String(s.Kode_Barang).toUpperCase() === q);
-    });
+    const q = normText(code);
+    const active = getActiveLots();
+    const lot = active.find(function (s) { return normText(s.ID_Stok) === q; })
+      || active.find(function (s) { return normText(s.Kode_Barang) === q; });
     if (!lot) { global.WMSApp.toast('Lot/Kode "' + code + '" tidak ditemukan atau saldo 0.', 'error'); return; }
     if (_outboundCart.some(function (c) { return sameKey(c.ID_Stok, lot.ID_Stok); })) { global.WMSApp.toast('Lot sudah ada di keranjang.', 'info'); return; }
     _outboundCart.push({ lot: lot, ID_Stok: lot.ID_Stok, Qty_Keluar: 1 });
-    renderOutbound();
-    global.WMSApp.toast('Ditambahkan: ' + lot.Kode_Barang + ' (' + lot.Kode_Lokator + ')', 'success');
+    if (document.getElementById('outCartTbody')) renderOutboundCartOnly();
+    else renderOutbound();
+    const label = lot.Kode_Barang || lot.Deskripsi || lot.ID_Stok;
+    global.WMSApp.toast('Ditambahkan: ' + label + ' (' + lot.Kode_Lokator + ' • ' + (lot.Warna || '-') + ')', 'success');
   }
-  function addSelectedOutbound() { const v = document.getElementById('outPickLot').value; if (v) addLotToOutbound(v); }
+  function addSelectedOutbound() {
+    const el = document.getElementById('outPickLot');
+    if (el && el.value) addLotToOutbound(el.value);
+  }
   function scanAddOutbound() { global.WMSScanner.openScanModal('Scan Barcode/QR Lot untuk Pengeluaran', addLotToOutbound); }
-  function updOutboundQty(idx, val) { _outboundCart[idx].Qty_Keluar = Number(val || 0); }
-  function delOutboundItem(idx) { _outboundCart.splice(idx, 1); renderOutbound(); }
-  function clearOutbound() { _outboundCart = []; renderOutbound(); }
+  function updOutboundQty(idx, val, inpEl) {
+    if (!_outboundCart[idx]) return;
+    const qVal = Number(val || 0);
+    _outboundCart[idx].Qty_Keluar = qVal;
+    if (inpEl) {
+      const over = qVal > Number(_outboundCart[idx].lot.Qty_Saldo);
+      inpEl.classList.toggle('border-2', over);
+      inpEl.classList.toggle('border-red-600', over);
+      inpEl.classList.toggle('bg-red-50', over);
+      inpEl.classList.toggle('border-border-structural', !over);
+    }
+  }
+  function delOutboundItem(idx) {
+    _outboundCart.splice(idx, 1);
+    if (document.getElementById('outCartTbody')) renderOutboundCartOnly();
+    else renderOutbound();
+  }
+  function clearOutbound() {
+    _outboundCart = [];
+    _outboundForm = { tujuan: '', peminta: '', penyiap: '', catatan: '' };
+    resetLotPickerState('out');
+    renderOutbound();
+  }
 
   async function submitOutbound(e) {
     e.preventDefault();
@@ -1317,6 +2075,8 @@
       const res = await global.WMSApi.call('outbound.create', payload);
       if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
       _outboundCart = [];
+      _outboundForm = { tujuan: '', peminta: '', penyiap: '', catatan: '' };
+      resetLotPickerState('out');
       global.WMSApp.toast(res.message, 'success');
       await global.WMSApp.refreshData(true);
 
@@ -1543,14 +2303,109 @@
   let _mutasiPresetLot = '';
   function quickMutasiLot(idStok) { _mutasiPresetLot = idStok; global.WMSApp.go('mutasi'); }
 
+  function syncMutasiForm() {
+    const q = document.getElementById('mutQty');
+    const l = document.getElementById('mutLokTujuan');
+    const a = document.getElementById('mutAlasan');
+    if (q) _mutasiForm.qty = q.value;
+    if (l) _mutasiForm.lokTujuan = l.value;
+    if (a) _mutasiForm.alasan = a.value;
+  }
+
+  function buildMutasiSelectedLotHtml() {
+    const activeLots = getActiveLots();
+    const selLot = _mutasiPresetLot ? activeLots.find(function (s) { return sameKey(s.ID_Stok, _mutasiPresetLot); }) : null;
+    if (!selLot) {
+      return `
+        <div class="p-3 rounded-xl border border-dashed border-border-structural bg-slate-50 text-xs text-on-surface-variant flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-slate-400">touch_app</span>
+          <span>Belum ada Lot Asal terpilih. Pilih salah satu lot pada daftar di atas atau klik <strong>Scan Barcode/QR Lot</strong>.</span>
+        </div>`;
+    }
+    const meta = getLotLokMeta(selLot, buildLokatorLookup());
+    return `
+      <div class="p-3.5 rounded-xl border-2 border-secondary-container bg-orange-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="min-w-0 space-y-1">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-secondary-container flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px]">check_circle</span>Lot Asal Terpilih
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="px-2 py-0.5 rounded bg-primary-container text-white font-mono-data font-bold text-xs">${esc(selLot.Kode_Lokator)}</span>
+            ${meta.rakLabel ? `<span class="text-[11px] text-on-surface-variant font-medium">${esc(meta.rakLabel)}</span>` : ''}
+            <span class="font-mono-data font-bold text-xs text-on-surface">${esc(selLot.Kode_Barang)}</span>
+            <span class="px-1.5 py-0.5 rounded bg-white border border-sky-200 text-sky-900 font-mono-data text-[10px] font-bold">${esc(selLot.No_PO_Internal || '-')}</span>
+          </div>
+          <div class="text-xs text-on-surface">${esc(selLot.Brand)}${selLot.Deskripsi ? ' — ' + esc(selLot.Deskripsi) : ''} • <span class="font-mono-data">${esc(selLot.Ukuran || '-')}</span> / <strong>${esc(selLot.Warna || '-')}</strong></div>
+        </div>
+        <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+          <div class="text-left sm:text-right mr-1">
+            <div class="text-[9px] uppercase font-bold text-on-surface-variant">Saldo Tersedia</div>
+            <div class="font-mono-data text-sm font-extrabold text-emerald-700">${num(selLot.Qty_Saldo)} ${esc(selLot.Satuan)}</div>
+          </div>
+          <button type="button" onclick="WMSViewsOps.fillMutasiMaxQty()" class="h-9 px-3 rounded-lg bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-[11px] shrink-0">Isi Semua</button>
+          <button type="button" onclick="WMSViewsOps.clearMutasiLot()" class="h-9 px-2.5 rounded-lg bg-white border border-border-structural hover:bg-slate-100 text-on-surface-variant font-bold text-[11px] shrink-0" title="Batal pilih lot">Batal</button>
+        </div>
+      </div>`;
+  }
+
+  function selectMutasiLot(idStok) {
+    const active = getActiveLots();
+    const q = normText(idStok);
+    const lot = active.find(function (s) { return normText(s.ID_Stok) === q; })
+      || active.find(function (s) { return normText(s.Kode_Barang) === q; });
+    if (!lot) {
+      global.WMSApp.toast('Lot tidak ditemukan di stok aktif.', 'warning');
+      return;
+    }
+    _mutasiPresetLot = lot.ID_Stok;
+    const hid = document.getElementById('mutLotAsal');
+    if (hid) hid.value = lot.ID_Stok;
+    const card = document.getElementById('mutSelectedLotCard');
+    if (card) card.innerHTML = buildMutasiSelectedLotHtml();
+    const qtyEl = document.getElementById('mutQty');
+    if (qtyEl) {
+      qtyEl.max = lot.Qty_Saldo;
+      if (!qtyEl.value || Number(qtyEl.value) > Number(lot.Qty_Saldo)) {
+        qtyEl.placeholder = 'Maksimal ' + num(lot.Qty_Saldo) + ' ' + (lot.Satuan || '');
+      }
+    }
+    updateLotPickerUI('mut');
+    const label = lot.Kode_Barang || lot.Deskripsi || lot.ID_Stok;
+    global.WMSApp.toast('Lot asal dipilih: ' + label + ' (' + lot.Kode_Lokator + ' • ' + (lot.Warna || '-') + ')', 'success');
+  }
+
+  function clearMutasiLot() {
+    _mutasiPresetLot = '';
+    const hid = document.getElementById('mutLotAsal');
+    if (hid) hid.value = '';
+    const card = document.getElementById('mutSelectedLotCard');
+    if (card) card.innerHTML = buildMutasiSelectedLotHtml();
+    const qtyEl = document.getElementById('mutQty');
+    if (qtyEl) { qtyEl.removeAttribute('max'); qtyEl.placeholder = 'Masukkan jumlah...'; }
+    updateLotPickerUI('mut');
+  }
+
+  function fillMutasiMaxQty() {
+    const lot = getActiveLots().find(function (s) { return sameKey(s.ID_Stok, _mutasiPresetLot); });
+    if (!lot) return;
+    const qtyEl = document.getElementById('mutQty');
+    if (qtyEl) {
+      qtyEl.value = lot.Qty_Saldo;
+      _mutasiForm.qty = String(lot.Qty_Saldo);
+      qtyEl.focus();
+    }
+  }
+
   function renderMutasi() {
     const st = global.WMSApp.state;
     const owner = isOwnerUser();
-    const activeLots = (st.stok || []).filter(function (s) { return Number(s.Qty_Saldo) > 0; });
+    const activeLots = getActiveLots();
     const tipeMap = { Pindah_Lokator: 'Reguler', Ke_Scrap: 'Scrap', Ke_Reject: 'Reject', Ke_Allowance: 'Allowance' };
     const targetTipe = tipeMap[_mutasiJenis];
     const filteredLoks = (st.masters.lokator || []).filter(function (l) { return l.Tipe_Lokator === targetTipe; });
     const lokOptions = filteredLoks.length ? filteredLoks : (st.masters.lokator || []);
+    const selLot = _mutasiPresetLot ? activeLots.find(function (s) { return sameKey(s.ID_Stok, _mutasiPresetLot); }) : null;
+    if (_mutasiPresetLot && !selLot) _mutasiPresetLot = '';
 
     const cards = [
       { id: 'Pindah_Lokator', title: 'Pindah Rak Reguler', sub: 'Reorganisasi antar rak', icon: 'swap_horiz', cls: 'border-primary-container bg-slate-50 text-primary-container' },
@@ -1574,27 +2429,33 @@
         </div>
 
         <form onsubmit="WMSViewsOps.submitMutasi(event)" class="wms-card p-5 space-y-4">
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div class="space-y-3">
-              <label class="block text-xs font-bold uppercase text-on-surface-variant">1. Lot &amp; Lokator Asal *</label>
-              <div class="flex gap-2">
-                <select id="mutLotAsal" required class="flex-1 h-11 rounded-lg border-border-structural font-mono-data text-xs">
-                  <option value="">-- Pilih Lot Stok Asal --</option>
-                  ${activeLots.map(function (l) {
-                    return `<option value="${esc(l.ID_Stok)}" ${sameKey(_mutasiPresetLot, l.ID_Stok) ? 'selected' : ''}>[${esc(l.Kode_Lokator)}] ${esc(l.Kode_Barang)} | ${esc(l.No_PO_Internal)} | Saldo: ${num(l.Qty_Saldo)} ${esc(l.Satuan)}</option>`;
-                  }).join('')}
-                </select>
-                <button type="button" onclick="WMSViewsOps.scanMutasiAsal()" class="h-11 px-3 rounded-lg bg-primary-container text-white"><span class="material-symbols-outlined">qr_code_scanner</span></button>
-              </div>
-              <div><label class="block text-xs font-bold mb-1">Qty Dipindahkan *</label><input id="mutQty" required type="number" min="0.01" step="any" placeholder="Masukkan jumlah..." class="w-full h-11 rounded-lg border-border-structural font-mono-data font-bold text-sm" /></div>
-            </div>
+          <input type="hidden" id="mutLotAsal" value="${esc(_mutasiPresetLot)}" />
 
-            <div class="space-y-3">
-              <label class="block text-xs font-bold uppercase text-on-surface-variant">2. Lokator Tujuan (${targetTipe}) *</label>
-              <select id="mutLokTujuan" required class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold">
-                ${lokOptions.map(function (l) { return `<option value="${esc(l.Kode_Lokator)}">${esc(l.Kode_Lokator)} — ${esc(l.Nama_Zona)} (${esc(l.Tipe_Lokator)})</option>`; }).join('')}
+          ${buildLotPickerHtml('mut', {
+            title: '1. Cari & Pilih Lot / Lokator Asal *',
+            scanFn: 'WMSViewsOps.scanMutasiAsal()',
+            scanLabel: 'Scan Lot Asal'
+          })}
+
+          <div id="mutSelectedLotCard">${buildMutasiSelectedLotHtml()}</div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-3.5 pt-2 border-t border-border-table">
+            <div>
+              <label class="block text-xs font-bold mb-1">2. Qty Dipindahkan *</label>
+              <input id="mutQty" required type="number" min="0.01" ${selLot ? 'max="' + selLot.Qty_Saldo + '"' : ''} step="any" value="${esc(_mutasiForm.qty)}" oninput="WMSViewsOps.syncMutasiForm()" placeholder="${selLot ? 'Maksimal ' + num(selLot.Qty_Saldo) + ' ' + esc(selLot.Satuan || '') : 'Masukkan jumlah...'}" class="w-full h-11 rounded-lg border-border-structural font-mono-data font-bold text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold mb-1">3. Lokator Tujuan (${targetTipe}) *</label>
+              <select id="mutLokTujuan" required onchange="WMSViewsOps.syncMutasiForm()" class="w-full h-11 rounded-lg border-border-structural font-mono-data text-xs font-bold">
+                ${lokOptions.map(function (l) {
+                  const sub = [l.Nama_Zona, l.Rak_Baris].filter(Boolean).join(' • ');
+                  return `<option value="${esc(l.Kode_Lokator)}" ${sameKey(_mutasiForm.lokTujuan, l.Kode_Lokator) ? 'selected' : ''}>${esc(l.Kode_Lokator)}${sub ? ' — ' + esc(sub) : ''} (${esc(l.Tipe_Lokator)})</option>`;
+                }).join('')}
               </select>
-              <div><label class="block text-xs font-bold mb-1">Alasan Pemindahan / Keterangan Rijek *</label><input id="mutAlasan" required type="text" placeholder="Contoh: Sobek saat bongkar / warna belang / pindah rak..." class="w-full h-11 rounded-lg border-border-structural text-xs" /></div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold mb-1">4. Alasan Pemindahan / Keterangan Rijek *</label>
+              <input id="mutAlasan" required type="text" value="${esc(_mutasiForm.alasan)}" oninput="WMSViewsOps.syncMutasiForm()" placeholder="Contoh: Sobek saat bongkar / warna belang / pindah rak..." class="w-full h-11 rounded-lg border-border-structural text-xs" />
             </div>
           </div>
 
@@ -1631,6 +2492,7 @@
       </div>
     `;
     document.getElementById('mainContent').innerHTML = html;
+    updateLotPickerUI('mut');
   }
 
   function openEditMutasiModal(row) {
@@ -1671,31 +2533,37 @@
     renderMutasi();
   }
 
-  function setMutasiJenis(j) { _mutasiJenis = j; renderMutasi(); }
+  function setMutasiJenis(j) { syncMutasiForm(); _mutasiForm.lokTujuan = ''; _mutasiJenis = j; renderMutasi(); }
   function scanMutasiAsal() {
-    global.WMSScanner.openScanModal('Scan Lot Asal untuk Mutasi', function (code) {
-      const sel = document.getElementById('mutLotAsal');
-      const q = String(code).trim().toUpperCase();
-      for (let i = 0; i < sel.options.length; i++) {
-        if (sel.options[i].value.toUpperCase() === q) { sel.selectedIndex = i; global.WMSApp.toast('Lot asal dipilih.', 'success'); return; }
-      }
-      global.WMSApp.toast('Lot tidak ditemukan di stok aktif.', 'warning');
-    });
+    global.WMSScanner.openScanModal('Scan Lot Asal untuk Mutasi', selectMutasiLot);
   }
   async function submitMutasi(e) {
     e.preventDefault();
     const form = e.target;
+    const lotId = (document.getElementById('mutLotAsal') && document.getElementById('mutLotAsal').value) || _mutasiPresetLot;
+    if (!lotId) {
+      global.WMSApp.toast('Pilih Lot & Lokator Asal terlebih dahulu.', 'warning');
+      return;
+    }
+    const selLot = getActiveLots().find(function (s) { return sameKey(s.ID_Stok, lotId); });
+    const qtyVal = Number(document.getElementById('mutQty').value || 0);
+    if (selLot && (qtyVal <= 0 || qtyVal > Number(selLot.Qty_Saldo))) {
+      global.WMSApp.toast('Qty mutasi tidak valid atau melebihi saldo (' + num(selLot.Qty_Saldo) + ').', 'error');
+      return;
+    }
     setSubmitBusy(form, true, 'Memproses Mutasi...');
     try {
       const res = await global.WMSApi.call('mutasi.create', {
         Jenis_Mutasi: _mutasiJenis,
-        ID_Stok_Asal: document.getElementById('mutLotAsal').value,
+        ID_Stok_Asal: lotId,
         Lokator_Tujuan: document.getElementById('mutLokTujuan').value,
-        Qty_Mutasi: Number(document.getElementById('mutQty').value || 0),
+        Qty_Mutasi: qtyVal,
         Alasan: document.getElementById('mutAlasan').value.trim()
       });
       if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
       _mutasiPresetLot = '';
+      _mutasiForm = { qty: '', lokTujuan: '', alasan: '' };
+      resetLotPickerState('mut');
       global.WMSApp.toast(res.message, 'success');
       await global.WMSApp.refreshData(true);
       renderMutasi();
@@ -1726,7 +2594,19 @@
     scanLocatorForRow: scanLocatorForRow,
     printValidatedLotByIdx: printValidatedLotByIdx,
     submitUnloading: submitUnloading,
+    lotPickerOpenDrop: lotPickerOpenDrop,
+    lotPickerToggleDrop: lotPickerToggleDrop,
+    lotPickerInput: lotPickerInput,
+    lotPickerSelectLok: lotPickerSelectLok,
+    lotPickerSelectPo: lotPickerSelectPo,
+    lotPickerClearField: lotPickerClearField,
+    lotPickerReset: lotPickerReset,
+    lotPickerShowMore: lotPickerShowMore,
+    lotPickerKeydown: lotPickerKeydown,
+    lotPickerPick: lotPickerPick,
     renderOutbound: renderOutbound,
+    syncOutboundForm: syncOutboundForm,
+    focusOutboundCartLot: focusOutboundCartLot,
     setOutboundTab: setOutboundTab,
     quickOutboundLot: quickOutboundLot,
     addSelectedOutbound: addSelectedOutbound,
@@ -1744,6 +2624,10 @@
     openEditReturModal: openEditReturModal,
     submitEditRetur: submitEditRetur,
     renderMutasi: renderMutasi,
+    syncMutasiForm: syncMutasiForm,
+    selectMutasiLot: selectMutasiLot,
+    clearMutasiLot: clearMutasiLot,
+    fillMutasiMaxQty: fillMutasiMaxQty,
     setMutasiJenis: setMutasiJenis,
     quickMutasiLot: quickMutasiLot,
     scanMutasiAsal: scanMutasiAsal,
