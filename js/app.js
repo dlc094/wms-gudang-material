@@ -130,7 +130,14 @@
     document.getElementById('mobileRolePill').textContent = state.user.role;
     document.getElementById('drawerUserName').textContent = state.user.nama || state.user.username;
     document.getElementById('drawerUserRole').textContent = state.user.role;
-    document.getElementById('demoTopBadge').classList.toggle('hidden', !global.WMSApi.isDemoMode());
+    const isDemo = global.WMSApi.isDemoMode();
+    document.getElementById('demoTopBadge').classList.toggle('hidden', !isDemo);
+    const demoBanner = document.getElementById('demoTrainingBanner');
+    if (demoBanner) demoBanner.classList.toggle('hidden', !isDemo);
+    const btnExitLive = document.getElementById('btnExitDemoToLive');
+    if (btnExitLive && global.WMSApi.hasLiveGasUrl) {
+      btnExitLive.classList.toggle('hidden', !global.WMSApi.hasLiveGasUrl());
+    }
 
     const badges = {
       pendingPl: (state.packinglist.headers || []).filter(function (h) { return h.Status_Bongkar !== 'Selesai'; }).length,
@@ -312,19 +319,78 @@
     }
   }
 
+  function stripDemoUrlParam() {
+    try {
+      const url = new URL(location.href);
+      if (url.searchParams.has('demo') || url.searchParams.has('latihan') || url.searchParams.get('mode') === 'demo') {
+        url.searchParams.delete('demo');
+        url.searchParams.delete('latihan');
+        if (url.searchParams.get('mode') === 'demo') url.searchParams.delete('mode');
+        history.replaceState(null, '', url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : '') + url.hash);
+      }
+    } catch (e) {}
+  }
+
   function quickDemoLogin(roleUser) {
-    document.getElementById('loginUsername').value = roleUser;
-    document.getElementById('loginPassword').value = 'demo1234';
-    document.getElementById('loginForm').dispatchEvent(new Event('submit'));
+    enterTrainingDemo(roleUser);
+  }
+
+  async function enterTrainingDemo(roleUser) {
+    global.WMSApi.setDemoMode(true);
+    const uname = String(roleUser || 'admin').trim().toLowerCase();
+    const res = await global.WMSApi.call('auth.login', { username: uname, password: 'demo1234' }, { silentAuth: true });
+    if (!res || !res.success) {
+      toast((res && res.message) || 'Gagal masuk Mode Latihan.', 'error');
+      return;
+    }
+    global.WMSApi.setToken(res.data.token);
+    global.WMSApi.clearCachedBoot();
+    toast('Mode Latihan aktif sebagai ' + res.data.user.role + ' (aman — data simulasi lokal).', 'success');
+    await enterApp(res.data.user);
+  }
+
+  async function resetTrainingDemo() {
+    if (!global.WMSApi.isDemoMode()) return;
+    const db = global.WMSApi.resetDemoDb();
+    await refreshData(false);
+    go(state.currentRoute || 'dashboard');
+    toast('Data latihan diacak ulang (' + (db.stok ? db.stok.length : 0) + ' lot stok siap dicoba)!', 'success');
+  }
+
+  function exitTrainingDemo() {
+    global.WMSApi.stopAdaptiveSync();
+    global.WMSApi.setDemoMode(false);
+    stripDemoUrlParam();
+    toggleMobileDrawer(false);
+    showLogin();
+    toast('Kembali ke Mode Live. Silakan login dengan akun resmi Anda.', 'info');
+  }
+
+  function copyDemoLink() {
+    const link = location.origin + location.pathname + '?demo=1';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(function () {
+        toast('Link Mode Latihan berhasil disalin! Bagikan ke user baru.', 'success');
+      }).catch(function () {
+        prompt('Salin link Mode Latihan berikut:', link);
+      });
+    } else {
+      prompt('Salin link Mode Latihan berikut:', link);
+    }
   }
 
   async function logout() {
+    const wasDemo = global.WMSApi.isDemoMode();
     try { await global.WMSApi.call('auth.logout', {}, { silentAuth: true }); } catch (e) {}
     global.WMSApi.setToken('');
     global.WMSApi.clearCachedBoot();
+    if (wasDemo && global.WMSApi.hasLiveGasUrl && global.WMSApi.hasLiveGasUrl()) {
+      global.WMSApi.setDemoMode(false);
+      stripDemoUrlParam();
+    }
     toggleMobileDrawer(false);
     showLogin();
-    toast('Anda telah keluar dari sistem.', 'info');
+    toast(wasDemo ? 'Keluar dari Mode Latihan.' : 'Anda telah keluar dari sistem.', 'info');
   }
 
   function onSessionExpired() {
@@ -400,8 +466,11 @@
 
     checkPublicVerificationUrl();
 
+    const demoParam = global.WMSApi.getUrlDemoParam ? global.WMSApi.getUrlDemoParam() : '';
     if (global.WMSApi.getToken()) {
       enterApp();
+    } else if (demoParam === 'admin' || demoParam === 'manager' || demoParam === 'owner') {
+      enterTrainingDemo(demoParam);
     } else {
       showLogin();
     }
@@ -423,6 +492,10 @@
     refreshData: refreshData,
     logout: logout,
     quickDemoLogin: quickDemoLogin,
+    enterTrainingDemo: enterTrainingDemo,
+    resetTrainingDemo: resetTrainingDemo,
+    exitTrainingDemo: exitTrainingDemo,
+    copyDemoLink: copyDemoLink,
     onSessionExpired: onSessionExpired,
     onLanguageChanged: onLanguageChanged,
     openModal: openModal,

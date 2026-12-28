@@ -13,7 +13,10 @@
 
   const STORAGE_TOKEN = 'wms_mat_token_v2';
   const STORAGE_BOOT = 'wms_mat_boot_swr_v2';
-  const STORAGE_DEMO = 'wms_mat_demo_db_v3';
+  const STORAGE_DEMO = 'wms_mat_demo_db_v4';
+  const STORAGE_DEMO_FLAG = 'wms_mat_demo_mode_v1';
+  const STORAGE_TOKEN_DEMO = 'wms_mat_demo_token_v1';
+  const STORAGE_BOOT_DEMO = 'wms_mat_demo_boot_v1';
 
   const _inflight = {};
   let _writeEpoch = 0;
@@ -23,34 +26,83 @@
     return u;
   }
 
-  function isDemoMode() {
+  function hasLiveGasUrl() {
     const u = getGasUrl();
-    return !u || u.indexOf('PASTE_URL') > -1 || u.indexOf('https://script.google.com') !== 0;
+    return !!(u && u.indexOf('PASTE_URL') === -1 && u.indexOf('https://script.google.com') === 0);
+  }
+
+  function getUrlDemoParam() {
+    try {
+      const p = new URLSearchParams(location.search);
+      return (p.get('demo') || p.get('latihan') || (p.get('mode') === 'demo' ? '1' : '') || '').trim().toLowerCase();
+    } catch (e) { return ''; }
+  }
+
+  // Aktifkan flag demo otomatis untuk tab ini bila dibuka lewat ?demo=1 / ?latihan=1
+  if (getUrlDemoParam()) {
+    try { sessionStorage.setItem(STORAGE_DEMO_FLAG, '1'); } catch (e) {}
+  }
+
+  function isDemoMode() {
+    if (!hasLiveGasUrl()) return true;
+    try {
+      return sessionStorage.getItem(STORAGE_DEMO_FLAG) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setDemoMode(enabled) {
+    try {
+      if (enabled) {
+        sessionStorage.setItem(STORAGE_DEMO_FLAG, '1');
+      } else {
+        sessionStorage.removeItem(STORAGE_DEMO_FLAG);
+        sessionStorage.removeItem(STORAGE_TOKEN_DEMO);
+        sessionStorage.removeItem(STORAGE_BOOT_DEMO);
+      }
+    } catch (e) {}
   }
 
   function getToken() {
+    if (isDemoMode()) {
+      try { return sessionStorage.getItem(STORAGE_TOKEN_DEMO) || ''; } catch (e) { return ''; }
+    }
     return localStorage.getItem(STORAGE_TOKEN) || '';
   }
 
   function setToken(t) {
+    if (isDemoMode()) {
+      try {
+        if (t) sessionStorage.setItem(STORAGE_TOKEN_DEMO, t);
+        else sessionStorage.removeItem(STORAGE_TOKEN_DEMO);
+      } catch (e) {}
+      return;
+    }
     if (t) localStorage.setItem(STORAGE_TOKEN, t);
     else localStorage.removeItem(STORAGE_TOKEN);
   }
 
   function getCachedBoot() {
     try {
-      const raw = localStorage.getItem(STORAGE_BOOT);
+      const raw = isDemoMode() ? sessionStorage.getItem(STORAGE_BOOT_DEMO) : localStorage.getItem(STORAGE_BOOT);
       return raw ? JSON.parse(raw) : null;
     } catch (e) { return null; }
   }
 
   function setCachedBoot(data) {
     try {
-      localStorage.setItem(STORAGE_BOOT, JSON.stringify({ ts: Date.now(), data: data }));
+      const payload = JSON.stringify({ ts: Date.now(), data: data });
+      if (isDemoMode()) sessionStorage.setItem(STORAGE_BOOT_DEMO, payload);
+      else localStorage.setItem(STORAGE_BOOT, payload);
     } catch (e) {}
   }
 
   function clearCachedBoot() {
+    if (isDemoMode()) {
+      try { sessionStorage.removeItem(STORAGE_BOOT_DEMO); } catch (e) {}
+      return;
+    }
     localStorage.removeItem(STORAGE_BOOT);
   }
 
@@ -152,12 +204,17 @@
   }
 
   // ==========================================================================
-  // SEAMLESS LOCAL DEMO ENGINE (Aktif otomatis sebelum GAS_URL diisi)
-  // Memungkinkan uji coba instan seluruh fitur 11 line, harga PL, STO, Barcode,
-  // Doc Engine, Import Excel/CSV, dan Migrasi dengan respon 0ms!
+  // SEAMLESS LOCAL DEMO & TRAINING ENGINE (Aman, Data Acak Realistis 65+ Lot)
+  // Dapat dibuka kapan saja lewat tombol "Mode Latihan / Demo" atau ?demo=1
+  // tanpa pernah menyentuh Google Sheets live!
   // ==========================================================================
   function seedDemoDb() {
-    const today = new Date().toISOString().slice(0, 10);
+    const nowMs = Date.now();
+    const today = new Date(nowMs).toISOString().slice(0, 10);
+    function daysAgoIso(d) { return new Date(nowMs - d * 86400000).toISOString(); }
+    function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
     const lines = [
       { Kode_Line: 'SEW-1', Nama_Line: 'Sewing 1', Kategori_Unit: 'Sewing', Status: 'Aktif' },
       { Kode_Line: 'SEW-2', Nama_Line: 'Sewing 2', Kategori_Unit: 'Sewing', Status: 'Aktif' },
@@ -171,70 +228,256 @@
       { Kode_Line: 'MIX-3', Nama_Line: 'Mixing 3', Kategori_Unit: 'Mixing', Status: 'Aktif' },
       { Kode_Line: 'SEW-SOLO', Nama_Line: 'Sewing Solo', Kategori_Unit: 'Sewing', Status: 'Aktif' }
     ];
+
     const lokator = [
-      { Kode_Lokator: 'R-A01-01', Nama_Zona: 'Zona A (Kulit & Sintetis)', Rak_Baris: 'Rak A / Baris 01', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Roll Material', Status: 'Aktif' },
-      { Kode_Lokator: 'R-A01-02', Nama_Zona: 'Zona A (Kulit & Sintetis)', Rak_Baris: 'Rak A / Baris 02', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Roll Material', Status: 'Aktif' },
-      { Kode_Lokator: 'R-B02-01', Nama_Zona: 'Zona B (Mesh & Lining)', Rak_Baris: 'Rak B / Baris 01', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Karton / Roll', Status: 'Aktif' },
-      { Kode_Lokator: 'R-C01-03', Nama_Zona: 'Zona C (Outsole & Chemical)', Rak_Baris: 'Rak C / Baris 03', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Palet Berat', Status: 'Aktif' },
+      { Kode_Lokator: 'L-1', Nama_Zona: 'Zona L (Karton & Box)', Rak_Baris: 'Rak L / Baris 01', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Karton Warna & Ukuran', Status: 'Aktif' },
+      { Kode_Lokator: 'L-2', Nama_Zona: 'Zona L (Karton & Box)', Rak_Baris: 'Rak L / Baris 02', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Karton Ekspor', Status: 'Aktif' },
+      { Kode_Lokator: 'G2-KARTON', Nama_Zona: 'Gudang 2 (Packaging)', Rak_Baris: 'Rak Karton G2', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Inner Box & Outer Box', Status: 'Aktif' },
+      { Kode_Lokator: 'R-A01-01', Nama_Zona: 'Zona A (Kulit & Sintetis)', Rak_Baris: 'Rak A / Baris 01', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Roll Material Utama', Status: 'Aktif' },
+      { Kode_Lokator: 'R-A01-02', Nama_Zona: 'Zona A (Kulit & Sintetis)', Rak_Baris: 'Rak A / Baris 02', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Roll Sintetis & PU', Status: 'Aktif' },
+      { Kode_Lokator: 'R-A02-01', Nama_Zona: 'Zona A (Kulit & Sintetis)', Rak_Baris: 'Rak A / Baris 03', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Suede & Microfiber', Status: 'Aktif' },
+      { Kode_Lokator: 'R-B01-01', Nama_Zona: 'Zona B (Mesh & Lining)', Rak_Baris: 'Rak B / Baris 01', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Sandwich Mesh & Canvas', Status: 'Aktif' },
+      { Kode_Lokator: 'R-B02-01', Nama_Zona: 'Zona B (Mesh & Lining)', Rak_Baris: 'Rak B / Baris 02', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Lining & Tricot', Status: 'Aktif' },
+      { Kode_Lokator: 'R-C01-01', Nama_Zona: 'Zona C (Outsole & Aksesoris)', Rak_Baris: 'Rak C / Baris 01', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Benang, Zipper, Tali', Status: 'Aktif' },
+      { Kode_Lokator: 'R-C01-03', Nama_Zona: 'Zona C (Outsole & Aksesoris)', Rak_Baris: 'Rak C / Baris 03', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Palet Rubber & EVA', Status: 'Aktif' },
+      { Kode_Lokator: 'G5-LT2', Nama_Zona: 'Gudang 5 (Foam & Busa)', Rak_Baris: 'Lantai 2 / Area Foam', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Foam Sheet & Sponge', Status: 'Aktif' },
       { Kode_Lokator: 'LOC-SCRAP', Nama_Zona: 'Zona Non-Standar', Rak_Baris: 'Area Scrap', Tipe_Lokator: 'Scrap', Kapasitas_Catatan: 'Khusus Limbah / Scrap', Status: 'Aktif' },
-      { Kode_Lokator: 'LOC-REJECT', Nama_Zona: 'Zona Non-Standar', Rak_Baris: 'Area Reject', Tipe_Lokator: 'Reject', Kapasitas_Catatan: 'Khusus Cacat / Klaim', Status: 'Aktif' },
+      { Kode_Lokator: 'LOC-REJECT', Nama_Zona: 'Zona Non-Standar', Rak_Baris: 'Area Reject', Tipe_Lokator: 'Reject', Kapasitas_Catatan: 'Khusus Cacat / Klaim QC', Status: 'Aktif' },
       { Kode_Lokator: 'LOC-ALLOWANCE', Nama_Zona: 'Zona Non-Standar', Rak_Baris: 'Area Allowance', Tipe_Lokator: 'Allowance', Kapasitas_Catatan: 'Khusus Cadangan Allowance', Status: 'Aktif' }
     ];
+
     const supplier = [
       { Supplier_ID: 'SUP-001', Nama_Supplier: 'PT Global Textile Import', Kategori: 'Import', Mata_Uang: 'USD', PIC: 'Mr. Chen', Kontak: '081299001122', Alamat: 'Guangzhou / Port Tanjung Priok', Status: 'Aktif' },
       { Supplier_ID: 'SUP-002', Nama_Supplier: 'CV Jaya Abadi Material', Kategori: 'Lokal', Mata_Uang: 'IDR', PIC: 'Hendra', Kontak: '081344556677', Alamat: 'Tangerang, Banten', Status: 'Aktif' },
-      { Supplier_ID: 'SUP-003', Nama_Supplier: 'PT Sumber Karet Nusantara', Kategori: 'Lokal', Mata_Uang: 'IDR', PIC: 'Siti Rahma', Kontak: '081577889900', Alamat: 'Sidoarjo, Jawa Timur', Status: 'Aktif' }
+      { Supplier_ID: 'SUP-003', Nama_Supplier: 'PT Sumber Karet Nusantara', Kategori: 'Lokal', Mata_Uang: 'IDR', PIC: 'Siti Rahma', Kontak: '081577889900', Alamat: 'Sidoarjo, Jawa Timur', Status: 'Aktif' },
+      { Supplier_ID: 'SUP-004', Nama_Supplier: 'Jinjiang Packaging Co., Ltd', Kategori: 'Import', Mata_Uang: 'RMB', PIC: 'Ms. Lin', Kontak: '+86-595-8512009', Alamat: 'Fujian, China', Status: 'Aktif' },
+      { Supplier_ID: 'SUP-005', Nama_Supplier: 'PT Prima Karton Sejahtera', Kategori: 'Lokal', Mata_Uang: 'IDR', PIC: 'Bambang', Kontak: '081722334455', Alamat: 'Bekasi, Jawa Barat', Status: 'Aktif' },
+      { Supplier_ID: 'SUP-006', Nama_Supplier: 'Dongguan Foam & EVA Tech', Kategori: 'Import', Mata_Uang: 'USD', PIC: 'Kevin Wu', Kontak: '+86-769-8821900', Alamat: 'Dongguan, China', Status: 'Aktif' }
     ];
+
     const po = [
-      { No_PO_Internal: 'PO-INT-2026-088', Tanggal_PO: today, Brand: 'AEROSTRIDE', Customer_Style: 'RUNNER-X1', Keterangan: 'Batch Produksi Q4', Status: 'Open' },
-      { No_PO_Internal: 'PO-INT-2026-091', Tanggal_PO: today, Brand: 'VELOCITA', Customer_Style: 'COURT-PRO', Keterangan: 'Export EU Order', Status: 'Open' },
-      { No_PO_Internal: 'PO-INT-2026-095', Tanggal_PO: today, Brand: 'KINETIX', Customer_Style: 'TRAIL-V2', Keterangan: 'Domestik Series', Status: 'Open' }
+      { No_PO_Internal: 'QH-2610118', Tanggal_PO: daysAgoIso(12).slice(0, 10), Brand: 'AEROSTRIDE', Customer_Style: 'CLOUD-RUN 26', Keterangan: 'Batch Export Q4', Status: 'Open' },
+      { No_PO_Internal: 'QH-2609112', Tanggal_PO: daysAgoIso(15).slice(0, 10), Brand: 'AEROSTRIDE', Customer_Style: 'PASTEL-WALK', Keterangan: 'Seri Warna Pastel', Status: 'Open' },
+      { No_PO_Internal: 'QH-2609103-184', Tanggal_PO: daysAgoIso(10).slice(0, 10), Brand: 'VELOCITA', Customer_Style: 'COURT-PRO', Keterangan: 'Order EU & Jepang', Status: 'Open' },
+      { No_PO_Internal: 'QH-2610115', Tanggal_PO: daysAgoIso(9).slice(0, 10), Brand: 'VELOCITA', Customer_Style: 'LUNA-SLIP', Keterangan: 'Women Collection', Status: 'Open' },
+      { No_PO_Internal: 'PO-INT-2026-088', Tanggal_PO: daysAgoIso(8).slice(0, 10), Brand: 'AEROSTRIDE', Customer_Style: 'RUNNER-X1', Keterangan: 'Batch Produksi Utama', Status: 'Open' },
+      { No_PO_Internal: 'PO-INT-2026-091', Tanggal_PO: daysAgoIso(6).slice(0, 10), Brand: 'VELOCITA', Customer_Style: 'STRIDE-LITE', Keterangan: 'Repeat Order', Status: 'Open' },
+      { No_PO_Internal: 'PO-INT-2026-095', Tanggal_PO: daysAgoIso(5).slice(0, 10), Brand: 'KINETIX', Customer_Style: 'TRAIL-V2', Keterangan: 'Domestik Series', Status: 'Open' },
+      { No_PO_Internal: 'PO-INT-2026-102', Tanggal_PO: daysAgoIso(3).slice(0, 10), Brand: 'KINETIX', Customer_Style: 'URBAN-FLEX', Keterangan: 'Batch Promo Akhir Tahun', Status: 'Open' }
     ];
-    const material = [
-      { Kode_Barang: 'MAT-SYN-0042', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Ukuran: '137 CM', Warna: 'Jet Black', Satuan: 'YARD', Barcode_SKU: 'MAT-SYN-0042', Status: 'Aktif' },
-      { Kode_Barang: 'MAT-MSH-0108', Brand: 'VELOCITA', Deskripsi: 'Sandwich Air Mesh Breathable', Ukuran: '150 CM', Warna: 'Cloud White', Satuan: 'YARD', Barcode_SKU: 'MAT-MSH-0108', Status: 'Aktif' },
-      { Kode_Barang: 'MAT-RUB-0311', Brand: 'KINETIX', Deskripsi: 'Rubber Compound Grade-A', Ukuran: '25 KG', Warna: 'Natural Gum', Satuan: 'KG', Barcode_SKU: 'MAT-RUB-0311', Status: 'Aktif' },
-      { Kode_Barang: 'MAT-THR-0550', Brand: 'AEROSTRIDE', Deskripsi: 'Benang Nylon Bonded 210D/3', Ukuran: '3000M', Warna: 'Safety Orange', Satuan: 'CONE', Barcode_SKU: 'MAT-THR-0550', Status: 'Aktif' }
+
+    const catalog = [
+      { kode: 'CTN000769', brand: 'AEROSTRIDE', desk: 'Inner Box Karton Duplex', zh: '彩盒内箱', uk: '490×280×770', warna: 'MINT GREEN', sat: 'PCS', harga: 4800, loks: ['L-1', 'G2-KARTON'] },
+      { kode: 'CTN000758', brand: 'AEROSTRIDE', desk: 'Inner Box Karton Duplex', zh: '彩盒内箱', uk: '490×280×770', warna: 'ROSE PINK', sat: 'PCS', harga: 4800, loks: ['L-1', 'G2-KARTON', 'R-A01-02'] },
+      { kode: 'CTN000764', brand: 'AEROSTRIDE', desk: 'Inner Box Karton Duplex', zh: '彩盒内箱', uk: '490×280×770', warna: 'LAVENDER', sat: 'PCE', harga: 4950, loks: ['L-1', 'L-2'] },
+      { kode: 'CTN001438', brand: 'VELOCITA', desk: 'Inner Box Karton Export', zh: '出口内箱', uk: '490×280×770', warna: 'ICE PINK', sat: 'PCE', harga: 5100, loks: ['G2-KARTON', 'L-2'] },
+      { kode: 'CTN001430', brand: 'VELOCITA', desk: 'Master Carton Double Wall', zh: '双瓦楞外箱', uk: '525×330×775', warna: 'KHAKI', sat: 'PCE', harga: 14500, loks: ['L-1', 'L-2'] },
+      { kode: 'CTN001431', brand: 'VELOCITA', desk: 'Master Carton Heavy Duty', zh: '加厚外箱', uk: '525×330×775', warna: 'MINT GREEN', sat: 'PCE', harga: 15200, loks: ['L-1', 'G2-KARTON'] },
+      { kode: 'FOA000004', brand: 'KINETIX', desk: 'Foam Sheet High Density', zh: '高密度泡棉', uk: '2MM x 1,2M', warna: 'PUTIH', sat: 'MTR', harga: 18500, loks: ['G5-LT2'] },
+      { kode: 'FOA000012', brand: 'AEROSTRIDE', desk: 'EVA Cushion Foam Sheet', zh: 'EVA发泡片材', uk: '4MM x 1,2M', warna: 'MINT GREEN', sat: 'MTR', harga: 24000, loks: ['G5-LT2', 'R-A02-01'] },
+      { kode: 'MAT-SYN-0042', brand: 'AEROSTRIDE', desk: 'Synthetic Leather Matte 1.2mm', zh: '哑光合成革 1.2mm', uk: '137 CM', warna: 'JET BLACK', sat: 'YARD', harga: 42500, loks: ['R-A01-01', 'R-A01-02'] },
+      { kode: 'MAT-SYN-0045', brand: 'AEROSTRIDE', desk: 'PU Leather Soft Touch 1.0mm', zh: '超纤PU革 1.0mm', uk: '137 CM', warna: 'MINT GREEN', sat: 'YARD', harga: 46000, loks: ['R-A01-01', 'R-A01-02'] },
+      { kode: 'MAT-SYN-0049', brand: 'VELOCITA', desk: 'Microfiber Suede Premium', zh: '超纤绒面革', uk: '140 CM', warna: 'CREAM', sat: 'YARD', harga: 54000, loks: ['R-A02-01', 'R-A01-02'] },
+      { kode: 'MAT-SYN-0053', brand: 'KINETIX', desk: 'Synthetic Nubuck Water-Repel', zh: '防水磨砂革', uk: '137 CM', warna: 'NAVY BLUE', sat: 'YARD', harga: 49500, loks: ['R-A01-01', 'R-A02-01'] },
+      { kode: 'MAT-MSH-0108', brand: 'VELOCITA', desk: 'Sandwich Air Mesh Breathable', zh: '透气三明治网布', uk: '150 CM', warna: 'CLOUD WHITE', sat: 'YARD', harga: 29000, loks: ['R-B01-01', 'R-B02-01'] },
+      { kode: 'MAT-MSH-0115', brand: 'AEROSTRIDE', desk: 'Engineered Jacquard Mesh', zh: '提花工程网布', uk: '150 CM', warna: 'MINT GREEN', sat: 'YARD', harga: 38500, loks: ['R-B01-01', 'R-B02-01'] },
+      { kode: 'MAT-MSH-0122', brand: 'KINETIX', desk: 'Tricot Collar Lining', zh: '鞋口里布', uk: '145 CM', warna: 'CHARCOAL', sat: 'YARD', harga: 21500, loks: ['R-B02-01'] },
+      { kode: 'MAT-MSH-0129', brand: 'VELOCITA', desk: 'Canvas Twill Upper 12oz', zh: '12安斜纹帆布', uk: '150 CM', warna: 'SAGE GREEN', sat: 'YARD', harga: 33000, loks: ['R-B01-01'] },
+      { kode: 'MAT-RUB-0311', brand: 'KINETIX', desk: 'Rubber Compound Grade-A', zh: 'A级橡胶混炼胶', uk: '25 KG', warna: 'NATURAL GUM', sat: 'KG', harga: 31500, loks: ['R-C01-03'] },
+      { kode: 'MAT-RUB-0318', brand: 'AEROSTRIDE', desk: 'Phylon Outsole Molding', zh: '二次MD大底', uk: '38-44', warna: 'CLOUD WHITE', sat: 'PCS', harga: 27500, loks: ['R-C01-03'] },
+      { kode: 'MAT-THR-0550', brand: 'AEROSTRIDE', desk: 'Benang Nylon Bonded 210D/3', zh: '尼龙邦迪线 210D/3', uk: '3000M', warna: 'SAFETY ORANGE', sat: 'CONE', harga: 33500, loks: ['R-C01-01'] },
+      { kode: 'MAT-THR-0558', brand: 'VELOCITA', desk: 'Benang Polyester Jahit Upper', zh: '鞋面涤纶缝纫线', uk: '3000M', warna: 'MINT GREEN', sat: 'CONE', harga: 29500, loks: ['R-C01-01'] },
+      { kode: 'ACC-LAC-0701', brand: 'AEROSTRIDE', desk: 'Shoelace Flat Cotton Waxed', zh: '扁平打蜡棉鞋带', uk: '120 CM', warna: 'ROSE PINK', sat: 'PCS', harga: 2400, loks: ['R-C01-01'] },
+      { kode: 'ACC-WOV-0810', brand: 'VELOCITA', desk: 'Woven Tongue Label HD', zh: '高密织唛鞋舌标', uk: '35x25 MM', warna: 'MAROON', sat: 'PCS', harga: 950, loks: ['R-C01-01'] }
     ];
-    const stok = [
-      { ID_Stok: 'LOT-261222-A01F2', Kode_Lokator: 'R-A01-01', Tipe_Lokator: 'Reguler', No_PO_Internal: 'PO-INT-2026-088', No_Packinglist: 'PL-IMP-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Satuan: 'YARD', Qty_Saldo: 450, Harga_Satuan: 42500, Mata_Uang: 'IDR', Sumber_Masuk: 'Packinglist', Updated_At: new Date().toISOString() },
-      { ID_Stok: 'LOT-261222-B09C4', Kode_Lokator: 'R-B02-01', Tipe_Lokator: 'Reguler', No_PO_Internal: 'PO-INT-2026-091', No_Packinglist: 'PL-IMP-2026-091', Brand: 'VELOCITA', Deskripsi: 'Sandwich Air Mesh Breathable', Ukuran: '150 CM', Warna: 'Cloud White', Satuan: 'YARD', Qty_Saldo: 820, Harga_Satuan: 29000, Mata_Uang: 'IDR', Sumber_Masuk: 'Packinglist', Updated_At: new Date().toISOString() },
-      { ID_Stok: 'LOT-261222-C12D8', Kode_Lokator: 'R-C01-03', Tipe_Lokator: 'Reguler', No_PO_Internal: 'PO-INT-2026-095', No_Packinglist: 'PL-LOK-2026-104', Brand: 'KINETIX', Deskripsi: 'Rubber Compound Grade-A', Ukuran: '25 KG', Warna: 'Natural Gum', Satuan: 'KG', Qty_Saldo: 1250, Harga_Satuan: 31500, Mata_Uang: 'IDR', Sumber_Masuk: 'Import_Saldo_Awal', Updated_At: new Date().toISOString() },
-      { ID_Stok: 'LOT-261222-R99E1', Kode_Lokator: 'LOC-REJECT', Tipe_Lokator: 'Reject', No_PO_Internal: 'PO-INT-2026-088', No_Packinglist: 'PL-IMP-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Ukuran: '137 CM', Warna: 'Jet Black', Satuan: 'YARD', Qty_Saldo: 18, Harga_Satuan: 42500, Mata_Uang: 'IDR', Sumber_Masuk: 'Mutasi_Ke_Reject', Updated_At: new Date().toISOString() },
-      { ID_Stok: 'LOT-261222-AL04A', Kode_Lokator: 'LOC-ALLOWANCE', Tipe_Lokator: 'Allowance', No_PO_Internal: 'PO-INT-2026-091', No_Packinglist: 'PL-IMP-2026-091', Brand: 'VELOCITA', Deskripsi: 'Sandwich Air Mesh Breathable', Ukuran: '150 CM', Warna: 'Cloud White', Satuan: 'YARD', Qty_Saldo: 35, Harga_Satuan: 29000, Mata_Uang: 'IDR', Sumber_Masuk: 'Mutasi_Ke_Allowance', Updated_At: new Date().toISOString() }
+
+    const material = catalog.map(function (c) {
+      return {
+        Kode_Barang: c.kode, Brand: c.brand, Deskripsi: c.desk, Ukuran: c.uk,
+        Warna: c.warna, Satuan: c.sat, Barcode_SKU: c.kode, Status: 'Aktif'
+      };
+    });
+
+    const stok = [];
+    const usedCombo = {};
+    let lotSeq = 1;
+
+    function pushLot(cfg) {
+      const key = [cfg.lok, cfg.po, cfg.kode, cfg.warna].join('|').toUpperCase();
+      if (usedCombo[key]) return;
+      usedCombo[key] = true;
+      const lokObj = lokator.find(function (l) { return l.Kode_Lokator === cfg.lok; }) || { Tipe_Lokator: 'Reguler' };
+      const idNum = String(lotSeq++).padStart(3, '0');
+      const rndTag = Math.random().toString(36).slice(2, 5).toUpperCase();
+      stok.push({
+        ID_Stok: 'LOT-DEMO-' + idNum + rndTag,
+        Kode_Lokator: cfg.lok,
+        Tipe_Lokator: lokObj.Tipe_Lokator,
+        No_PO_Internal: cfg.po,
+        No_Packinglist: cfg.pl || ('PL-' + (lotSeq % 2 === 0 ? 'IMP' : 'LOK') + '-2026-' + String(100 + (lotSeq % 35))),
+        Brand: cfg.brand,
+        Deskripsi: cfg.desk,
+        Nama_Mandarin: cfg.zh || '',
+        Kode_Barang: cfg.kode,
+        Ukuran: cfg.uk,
+        Warna: cfg.warna,
+        Kemasan: cfg.kemasan !== undefined ? cfg.kemasan : randInt(2, 28),
+        Remark: cfg.remark || (lokObj.Tipe_Lokator === 'Allowance' ? 'Allowance' : 'Bulk'),
+        Satuan: cfg.sat,
+        Qty_Saldo: cfg.qty,
+        Harga_Satuan: cfg.harga,
+        Mata_Uang: 'IDR',
+        Sumber_Masuk: cfg.sumber || (lokObj.Tipe_Lokator === 'Reguler' ? 'Packinglist' : 'Mutasi_Ke_' + lokObj.Tipe_Lokator),
+        Updated_At: daysAgoIso(randInt(0, 7))
+      });
+    }
+
+    // 1. Seed beberapa lot latihan terstruktur (termasuk L-1 + QH-2610118 + MINT GREEN/ROSE PINK/LAVENDER)
+    const guaranteed = [
+      { lok: 'L-1', po: 'QH-2610118', cat: catalog[0], qty: randInt(480, 920) },
+      { lok: 'L-1', po: 'QH-2610118', cat: catalog[1], qty: randInt(350, 750) },
+      { lok: 'L-1', po: 'QH-2610118', cat: catalog[2], qty: randInt(600, 1400) },
+      { lok: 'L-1', po: 'QH-2609103-184', cat: catalog[4], qty: randInt(320, 650) },
+      { lok: 'L-1', po: 'QH-2609103-184', cat: catalog[5], qty: randInt(240, 580) },
+      { lok: 'G2-KARTON', po: 'QH-2609112', cat: catalog[1], qty: randInt(80, 320) },
+      { lok: 'G2-KARTON', po: 'QH-2610115', cat: catalog[3], qty: randInt(260, 520) },
+      { lok: 'G2-KARTON', po: 'QH-2610118', cat: catalog[0], qty: randInt(180, 450) },
+      { lok: 'R-A01-01', po: 'PO-INT-2026-088', cat: catalog[8], qty: randInt(300, 680) },
+      { lok: 'R-A01-01', po: 'QH-2610118', cat: catalog[9], qty: randInt(220, 540) },
+      { lok: 'R-A01-02', po: 'QH-2610118', cat: catalog[1], qty: randInt(420, 840) },
+      { lok: 'R-B02-01', po: 'PO-INT-2026-091', cat: catalog[12], qty: randInt(520, 960) },
+      { lok: 'R-B01-01', po: 'QH-2610118', cat: catalog[13], qty: randInt(290, 620) },
+      { lok: 'G5-LT2', po: 'QH-2609112', cat: catalog[6], qty: randInt(3500, 12000) },
+      { lok: 'G5-LT2', po: 'QH-2610118', cat: catalog[7], qty: randInt(900, 2400) },
+      { lok: 'R-C01-03', po: 'PO-INT-2026-095', cat: catalog[16], qty: randInt(600, 1400) },
+      { lok: 'LOC-REJECT', po: 'PO-INT-2026-088', cat: catalog[8], qty: randInt(12, 45) },
+      { lok: 'LOC-SCRAP', po: 'QH-2609112', cat: catalog[6], qty: randInt(25, 90) },
+      { lok: 'LOC-ALLOWANCE', po: 'PO-INT-2026-091', cat: catalog[12], qty: randInt(30, 85), remark: 'Allowance' },
+      { lok: 'LOC-ALLOWANCE', po: 'QH-2610118', cat: catalog[0], qty: randInt(25, 70), remark: 'Allowance' }
     ];
+    guaranteed.forEach(function (g) {
+      pushLot({
+        lok: g.lok, po: g.po, kode: g.cat.kode, brand: g.cat.brand, desk: g.cat.desk,
+        zh: g.cat.zh, uk: g.cat.uk, warna: g.cat.warna, sat: g.cat.sat, harga: g.cat.harga,
+        qty: g.qty, remark: g.remark
+      });
+    });
+
+    // 2. Tambahkan ~48 lot acak tambahan agar total ~68 lot aktif untuk simulasi pencarian ratusan barang
+    const extraColors = ['MINT GREEN', 'ROSE PINK', 'ICE PINK', 'LAVENDER', 'KHAKI', 'JET BLACK', 'CLOUD WHITE', 'NAVY BLUE', 'SAGE GREEN', 'CREAM', 'PUTIH', 'CHARCOAL', 'SAFETY ORANGE', 'MAROON', 'SKY BLUE', 'OLIVE'];
+    const regLoks = lokator.filter(function (l) { return l.Tipe_Lokator === 'Reguler'; }).map(function (l) { return l.Kode_Lokator; });
+    const poCodes = po.map(function (p) { return p.No_PO_Internal; });
+    let guard = 0;
+    while (stok.length < 68 && guard < 300) {
+      guard++;
+      const cat = pick(catalog);
+      const useColor = Math.random() < 0.45 ? cat.warna : pick(extraColors);
+      const useLok = Math.random() < 0.7 ? pick(cat.loks) : pick(regLoks);
+      const usePo = pick(poCodes);
+      const qtyBase = cat.sat === 'MTR' ? randInt(400, 4500) : (cat.sat === 'KG' ? randInt(150, 950) : randInt(45, 1250));
+      pushLot({
+        lok: useLok,
+        po: usePo,
+        kode: cat.kode,
+        brand: cat.brand,
+        desk: cat.desk,
+        zh: cat.zh,
+        uk: cat.uk,
+        warna: useColor,
+        sat: cat.sat,
+        harga: cat.harga,
+        qty: qtyBase,
+        remark: Math.random() < 0.14 ? 'Allowance' : 'Bulk'
+      });
+    }
+
+    // 3. Packinglist latihan (3 Menunggu Bongkar, 1 Parsial, 2 Selesai)
     const plHeaders = [
-      { No_Packinglist: 'PL-IMP-2026-119', No_Kontainer: 'MSCU-482910-7', Sumber: 'Import', Supplier_ID: 'SUP-001', Supplier_Nama: 'PT Global Textile Import', No_PO_Internal: 'PO-INT-2026-088', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 2, Total_Qty: 600, Total_Nilai: 23700000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() },
-      { No_Packinglist: 'PL-LOK-2026-120', No_Kontainer: 'B-9124-KXT', Sumber: 'Lokal', Supplier_ID: 'SUP-002', Supplier_Nama: 'CV Jaya Abadi Material', No_PO_Internal: 'PO-INT-2026-095', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 1, Total_Qty: 300, Total_Nilai: 9450000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() },
-      { No_Packinglist: 'PL-IMP-2026-088', No_Kontainer: 'COSU-771204-3', Sumber: 'Import', Supplier_ID: 'SUP-001', Supplier_Nama: 'PT Global Textile Import', No_PO_Internal: 'PO-INT-2026-088', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 1, Total_Qty: 470, Total_Nilai: 19975000, Status_Bongkar: 'Selesai', Link_Dokumen_Drive: '', Created_By: 'Admin Gudang', Created_At: new Date().toISOString() }
+      { No_Packinglist: 'PL-IMP-2026-201', No_Kontainer: 'MSCU-482910-7', Sumber: 'Import', Supplier_ID: 'SUP-001', Supplier_Nama: 'PT Global Textile Import', No_PO_Internal: 'QH-2610118', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 3, Total_Qty: 1150, Total_Nilai: 31800000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Rudi Hartono (Admin Gudang)', Created_At: daysAgoIso(0) },
+      { No_Packinglist: 'PL-LOK-2026-202', No_Kontainer: 'B-9124-KXT', Sumber: 'Lokal', Supplier_ID: 'SUP-005', Supplier_Nama: 'PT Prima Karton Sejahtera', No_PO_Internal: 'QH-2610118', Tgl_Packinglist: today, Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 2, Total_Qty: 1400, Total_Nilai: 6720000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Rudi Hartono (Admin Gudang)', Created_At: daysAgoIso(0) },
+      { No_Packinglist: 'PL-IMP-2026-203', No_Kontainer: 'CMAU-778214-2', Sumber: 'Import', Supplier_ID: 'SUP-006', Supplier_Nama: 'Dongguan Foam & EVA Tech', No_PO_Internal: 'PO-INT-2026-095', Tgl_Packinglist: daysAgoIso(1).slice(0, 10), Tgl_Estimasi: today, Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 2, Total_Qty: 2200, Total_Nilai: 46200000, Status_Bongkar: 'Menunggu Bongkar', Link_Dokumen_Drive: '', Created_By: 'Rudi Hartono (Admin Gudang)', Created_At: daysAgoIso(1) },
+      { No_Packinglist: 'PL-LOK-2026-198', No_Kontainer: 'L-8831-UV', Sumber: 'Lokal', Supplier_ID: 'SUP-003', Supplier_Nama: 'PT Sumber Karet Nusantara', No_PO_Internal: 'PO-INT-2026-095', Tgl_Packinglist: daysAgoIso(2).slice(0, 10), Tgl_Estimasi: daysAgoIso(1).slice(0, 10), Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 1, Total_Qty: 600, Total_Nilai: 18900000, Status_Bongkar: 'Parsial', Link_Dokumen_Drive: '', Created_By: 'Rudi Hartono (Admin Gudang)', Created_At: daysAgoIso(2) },
+      { No_Packinglist: 'PL-IMP-2026-088', No_Kontainer: 'COSU-771204-3', Sumber: 'Import', Supplier_ID: 'SUP-001', Supplier_Nama: 'PT Global Textile Import', No_PO_Internal: 'PO-INT-2026-088', Tgl_Packinglist: daysAgoIso(4).slice(0, 10), Tgl_Estimasi: daysAgoIso(3).slice(0, 10), Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 1, Total_Qty: 470, Total_Nilai: 19975000, Status_Bongkar: 'Selesai', Link_Dokumen_Drive: '', Created_By: 'Rudi Hartono (Admin Gudang)', Created_At: daysAgoIso(4) }
     ];
+
     const plDetails = [
-      { PL_Detail_ID: 'PL-IMP-2026-119-D001', No_Packinglist: 'PL-IMP-2026-119', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Nama_Mandarin: '哑光合成革 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Kemasan: 20, Satuan: 'YARD', Qty_Packinglist: 400, Harga_Satuan: 42500, Subtotal_Harga: 17000000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -400, Status_Item: 'Menunggu Bongkar' },
-      { PL_Detail_ID: 'PL-IMP-2026-119-D002', No_Packinglist: 'PL-IMP-2026-119', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Benang Nylon Bonded 210D/3', Nama_Mandarin: '尼龙邦迪线 210D/3', Kode_Barang: 'MAT-THR-0550', Ukuran: '3000M', Warna: 'Safety Orange', Kemasan: 10, Satuan: 'CONE', Qty_Packinglist: 200, Harga_Satuan: 33500, Subtotal_Harga: 6700000, Remark: 'Allowance', Qty_Aktual_Bongkar: 0, Selisih: -200, Status_Item: 'Menunggu Bongkar' },
-      { PL_Detail_ID: 'PL-LOK-2026-120-D001', No_Packinglist: 'PL-LOK-2026-120', No_PO_Internal: 'PO-INT-2026-095', Brand: 'KINETIX', Deskripsi: 'Rubber Compound Grade-A', Nama_Mandarin: 'A级橡胶混炼胶', Kode_Barang: 'MAT-RUB-0311', Ukuran: '25 KG', Warna: 'Natural Gum', Kemasan: 12, Satuan: 'KG', Qty_Packinglist: 300, Harga_Satuan: 31500, Subtotal_Harga: 9450000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -300, Status_Item: 'Menunggu Bongkar' },
-      { PL_Detail_ID: 'PL-IMP-2026-088-D001', No_Packinglist: 'PL-IMP-2026-088', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Nama_Mandarin: '哑光合成革 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'Jet Black', Kemasan: 24, Satuan: 'YARD', Qty_Packinglist: 470, Harga_Satuan: 42500, Subtotal_Harga: 19975000, Remark: 'Bulk', Qty_Aktual_Bongkar: 468, Selisih: -2, Status_Item: 'Selesai' }
+      { PL_Detail_ID: 'PL-201-D01', No_Packinglist: 'PL-IMP-2026-201', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Deskripsi: 'PU Leather Soft Touch 1.0mm', Nama_Mandarin: '超纤PU革 1.0mm', Kode_Barang: 'MAT-SYN-0045', Ukuran: '137 CM', Warna: 'MINT GREEN', Kemasan: 20, Satuan: 'YARD', Qty_Packinglist: 400, Harga_Satuan: 46000, Subtotal_Harga: 18400000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -400, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-201-D02', No_Packinglist: 'PL-IMP-2026-201', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Deskripsi: 'Engineered Jacquard Mesh', Nama_Mandarin: '提花工程网布', Kode_Barang: 'MAT-MSH-0115', Ukuran: '150 CM', Warna: 'MINT GREEN', Kemasan: 15, Satuan: 'YARD', Qty_Packinglist: 250, Harga_Satuan: 38500, Subtotal_Harga: 9625000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -250, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-201-D03', No_Packinglist: 'PL-IMP-2026-201', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Deskripsi: 'Shoelace Flat Cotton Waxed', Nama_Mandarin: '扁平打蜡棉鞋带', Kode_Barang: 'ACC-LAC-0701', Ukuran: '120 CM', Warna: 'ROSE PINK', Kemasan: 10, Satuan: 'PCS', Qty_Packinglist: 500, Harga_Satuan: 2400, Subtotal_Harga: 1200000, Remark: 'Allowance', Qty_Aktual_Bongkar: 0, Selisih: -500, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-202-D01', No_Packinglist: 'PL-LOK-2026-202', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Deskripsi: 'Inner Box Karton Duplex', Nama_Mandarin: '彩盒内箱', Kode_Barang: 'CTN000769', Ukuran: '490×280×770', Warna: 'MINT GREEN', Kemasan: 16, Satuan: 'PCS', Qty_Packinglist: 800, Harga_Satuan: 4800, Subtotal_Harga: 3840000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -800, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-202-D02', No_Packinglist: 'PL-LOK-2026-202', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Deskripsi: 'Inner Box Karton Duplex', Nama_Mandarin: '彩盒内箱', Kode_Barang: 'CTN000758', Ukuran: '490×280×770', Warna: 'ROSE PINK', Kemasan: 12, Satuan: 'PCS', Qty_Packinglist: 600, Harga_Satuan: 4800, Subtotal_Harga: 2880000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -600, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-203-D01', No_Packinglist: 'PL-IMP-2026-203', No_PO_Internal: 'PO-INT-2026-095', Brand: 'KINETIX', Deskripsi: 'Foam Sheet High Density', Nama_Mandarin: '高密度泡棉', Kode_Barang: 'FOA000004', Ukuran: '2MM x 1,2M', Warna: 'PUTIH', Kemasan: 25, Satuan: 'MTR', Qty_Packinglist: 1200, Harga_Satuan: 18500, Subtotal_Harga: 22200000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -1200, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-203-D02', No_Packinglist: 'PL-IMP-2026-203', No_PO_Internal: 'PO-INT-2026-095', Brand: 'AEROSTRIDE', Deskripsi: 'EVA Cushion Foam Sheet', Nama_Mandarin: 'EVA发泡片材', Kode_Barang: 'FOA000012', Ukuran: '4MM x 1,2M', Warna: 'MINT GREEN', Kemasan: 20, Satuan: 'MTR', Qty_Packinglist: 1000, Harga_Satuan: 24000, Subtotal_Harga: 24000000, Remark: 'Bulk', Qty_Aktual_Bongkar: 0, Selisih: -1000, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-198-D01', No_Packinglist: 'PL-LOK-2026-198', No_PO_Internal: 'PO-INT-2026-095', Brand: 'KINETIX', Deskripsi: 'Rubber Compound Grade-A', Nama_Mandarin: 'A级橡胶混炼胶', Kode_Barang: 'MAT-RUB-0311', Ukuran: '25 KG', Warna: 'NATURAL GUM', Kemasan: 24, Satuan: 'KG', Qty_Packinglist: 600, Harga_Satuan: 31500, Subtotal_Harga: 18900000, Remark: 'Bulk', Qty_Aktual_Bongkar: 350, Selisih: -250, Status_Item: 'Parsial' },
+      { PL_Detail_ID: 'PL-088-D01', No_Packinglist: 'PL-IMP-2026-088', No_PO_Internal: 'PO-INT-2026-088', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Nama_Mandarin: '哑光合成革 1.2mm', Kode_Barang: 'MAT-SYN-0042', Ukuran: '137 CM', Warna: 'JET BLACK', Kemasan: 24, Satuan: 'YARD', Qty_Packinglist: 470, Harga_Satuan: 42500, Subtotal_Harga: 19975000, Remark: 'Bulk', Qty_Aktual_Bongkar: 468, Selisih: -2, Status_Item: 'Selesai' }
     ];
-    const txMasuk = [
-      { No_Terima: 'RCV-20261221-9A12', Tanggal_Bongkar: new Date(Date.now() - 86400000).toISOString(), No_Packinglist: 'PL-IMP-2026-088', PL_Detail_ID: 'PL-IMP-2026-088-D001', ID_Stok: 'LOT-261222-A01F2', Kode_Lokator_Tujuan: 'R-A01-01', Qty_Aktual: 468, Harga_Satuan: 42500, Petugas_Validasi: 'Admin Gudang', Catatan: 'Kurang 2 yard dari PL' }
+
+    // 4. Riwayat Masuk, Keluar, Retur, Mutasi acak agar Dashboard & Riwayat langsung hidup
+    const txMasuk = [];
+    for (let i = 0; i < 6; i++) {
+      const lot = stok[i % stok.length];
+      txMasuk.push({
+        No_Terima: 'RCV-DEMO-' + String(101 + i),
+        Tanggal_Bongkar: daysAgoIso(randInt(0, 9)),
+        No_Packinglist: lot.No_Packinglist,
+        PL_Detail_ID: 'PL-D0' + (i + 1),
+        ID_Stok: lot.ID_Stok,
+        Kode_Lokator_Tujuan: lot.Kode_Lokator,
+        Qty_Aktual: randInt(150, 620),
+        Harga_Satuan: lot.Harga_Satuan,
+        Petugas_Validasi: 'Rudi Hartono (Admin Gudang)',
+        Catatan: 'Simulasi bongkar latihan'
+      });
+    }
+
+    const pemintaNames = ['Ibraim (Leader Prk 1)', 'Andi (Leader Sew 1)', 'Sari (Leader Sew 2)', 'Bambang (Prk 3)', 'Dedi (Mixing 2)', 'Yuli (Sewing Solo)', 'Hadi (Prk 5)', 'Rina (Mixing 1)'];
+    const txKeluar = [];
+    for (let i = 0; i < 16; i++) {
+      const lot = stok[i % 16];
+      const ln = lines[i % lines.length];
+      txKeluar.push({
+        No_Slip_Keluar: 'OUT-DEMO-' + String(201 + i),
+        Tanggal_Keluar: daysAgoIso(randInt(0, 9)),
+        Tujuan_Produksi: ln.Nama_Line,
+        Nama_Peminta: pemintaNames[i % pemintaNames.length],
+        Nama_Penyiap: 'Rudi Hartono (Admin Gudang)',
+        ID_Stok: lot.ID_Stok,
+        Kode_Lokator_Asal: lot.Kode_Lokator,
+        No_PO_Internal: lot.No_PO_Internal,
+        Kode_Barang: lot.Kode_Barang,
+        Brand: lot.Brand,
+        Deskripsi: lot.Deskripsi,
+        Ukuran: lot.Ukuran,
+        Warna: lot.Warna,
+        Qty_Keluar: randInt(25, 220),
+        Satuan: lot.Satuan,
+        Catatan: 'Shift ' + ((i % 2) + 1) + ' • SPK-DEMO-' + (10 + i)
+      });
+    }
+
+    const txRetur = [
+      { No_Retur: 'RET-DEMO-01', Tanggal_Retur: daysAgoIso(1), Asal_Produksi: 'Perakitan 1', Nama_Pengembali: 'Ibraim', Nama_Penerima: 'Rudi Hartono (Admin Gudang)', ID_Stok: stok[0].ID_Stok, Kode_Lokator_Tujuan: 'L-1', No_PO_Internal: stok[0].No_PO_Internal, Kode_Barang: stok[0].Kode_Barang, Brand: stok[0].Brand, Deskripsi: stok[0].Deskripsi, Ukuran: stok[0].Ukuran, Warna: stok[0].Warna, Qty_Retur: 25, Satuan: stok[0].Satuan, Kondisi_Barang: 'Baik', Alasan_Retur: 'Sisa produksi shift 1' },
+      { No_Retur: 'RET-DEMO-02', Tanggal_Retur: daysAgoIso(3), Asal_Produksi: 'Sewing 2', Nama_Pengembali: 'Sari', Nama_Penerima: 'Rudi Hartono (Admin Gudang)', ID_Stok: stok[8].ID_Stok, Kode_Lokator_Tujuan: 'LOC-REJECT', No_PO_Internal: stok[8].No_PO_Internal, Kode_Barang: stok[8].Kode_Barang, Brand: stok[8].Brand, Deskripsi: stok[8].Deskripsi, Ukuran: stok[8].Ukuran, Warna: stok[8].Warna, Qty_Retur: 8, Satuan: stok[8].Satuan, Kondisi_Barang: 'Rijek', Alasan_Retur: 'Permukaan tergores' }
     ];
-    const txKeluar = [
-      { No_Slip_Keluar: 'OUT-20261222-104A', Tanggal_Keluar: new Date().toISOString(), Tujuan_Produksi: 'Sewing 1', Nama_Peminta: 'Andi (Leader Sew 1)', Nama_Penyiap: 'Rudi (Gudang)', ID_Stok: 'LOT-261222-A01F2', Kode_Lokator_Asal: 'R-A01-01', No_PO_Internal: 'PO-INT-2026-088', Kode_Barang: 'MAT-SYN-0042', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Ukuran: '137 CM', Warna: 'Jet Black', Qty_Keluar: 120, Satuan: 'YARD', Catatan: 'SPK Shift 1' },
-      { No_Slip_Keluar: 'OUT-20261222-105B', Tanggal_Keluar: new Date().toISOString(), Tujuan_Produksi: 'Perakitan 3', Nama_Peminta: 'Bambang', Nama_Penyiap: 'Rudi (Gudang)', ID_Stok: 'LOT-261222-B09C4', Kode_Lokator_Asal: 'R-B02-01', No_PO_Internal: 'PO-INT-2026-091', Kode_Barang: 'MAT-MSH-0108', Brand: 'VELOCITA', Deskripsi: 'Sandwich Air Mesh Breathable', Ukuran: '150 CM', Warna: 'Cloud White', Qty_Keluar: 210, Satuan: 'YARD', Catatan: 'Target Harian' },
-      { No_Slip_Keluar: 'OUT-20261222-106C', Tanggal_Keluar: new Date().toISOString(), Tujuan_Produksi: 'Mixing 2', Nama_Peminta: 'Dedi', Nama_Penyiap: 'Rudi (Gudang)', ID_Stok: 'LOT-261222-C12D8', Kode_Lokator_Asal: 'R-C01-03', No_PO_Internal: 'PO-INT-2026-095', Kode_Barang: 'MAT-RUB-0311', Brand: 'KINETIX', Deskripsi: 'Rubber Compound Grade-A', Ukuran: '25 KG', Warna: 'Natural Gum', Qty_Keluar: 175, Satuan: 'KG', Catatan: 'Batch Mixing Pagi' },
-      { No_Slip_Keluar: 'OUT-20261221-098D', Tanggal_Keluar: new Date(Date.now() - 86400000).toISOString(), Tujuan_Produksi: 'Sewing Solo', Nama_Peminta: 'Yuli', Nama_Penyiap: 'Rudi (Gudang)', ID_Stok: 'LOT-261222-A01F2', Kode_Lokator_Asal: 'R-A01-01', No_PO_Internal: 'PO-INT-2026-088', Kode_Barang: 'MAT-SYN-0042', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Ukuran: '137 CM', Warna: 'Jet Black', Qty_Keluar: 95, Satuan: 'YARD', Catatan: 'Kirim Cabang Solo' }
+
+    const txMutasi = [
+      { No_Mutasi: 'MOV-DEMO-01', Tanggal_Mutasi: daysAgoIso(1), Jenis_Mutasi: 'Pindah_Lokator', ID_Stok_Asal: stok[0].ID_Stok, Lokator_Asal: 'G2-KARTON', ID_Stok_Tujuan: stok[0].ID_Stok, Lokator_Tujuan: 'L-1', No_PO_Internal: stok[0].No_PO_Internal, Kode_Barang: stok[0].Kode_Barang, Brand: stok[0].Brand, Ukuran: stok[0].Ukuran, Warna: stok[0].Warna, Qty_Mutasi: 120, Alasan: 'Konsolidasi rak karton', Petugas: 'Rudi Hartono (Admin Gudang)' },
+      { No_Mutasi: 'MOV-DEMO-02', Tanggal_Mutasi: daysAgoIso(2), Jenis_Mutasi: 'Ke_Reject', ID_Stok_Asal: stok[8].ID_Stok, Lokator_Asal: 'R-A01-01', ID_Stok_Tujuan: stok[16].ID_Stok, Lokator_Tujuan: 'LOC-REJECT', No_PO_Internal: stok[8].No_PO_Internal, Kode_Barang: stok[8].Kode_Barang, Brand: stok[8].Brand, Ukuran: stok[8].Ukuran, Warna: stok[8].Warna, Qty_Mutasi: 15, Alasan: 'Warna belang saat QC', Petugas: 'Rudi Hartono (Admin Gudang)' }
     ];
+
     const stoHeaders = [
-      { No_STO: 'STO-20261222-001', Tanggal_STO: new Date().toISOString(), Cakupan_Zona_Lokator: 'Zona A (Kulit & Sintetis)', Petugas_Hitung: 'Admin Gudang', Total_Item_Diperiksa: 2, Total_Item_Selisih: 1, Status_Approval: 'Menunggu Approval', Approved_By: '', Approved_At: '', Catatan: 'Opname rutin akhir bulan' }
+      { No_STO: 'STO-DEMO-001', Tanggal_STO: daysAgoIso(0), Cakupan_Zona_Lokator: 'Zona L & Zona A', Petugas_Hitung: 'Rudi Hartono (Admin Gudang)', Total_Item_Diperiksa: 3, Total_Item_Selisih: 1, Status_Approval: 'Menunggu Approval', Approved_By: '', Approved_At: '', Catatan: 'Simulasi opname rutin untuk latihan approval Manager/Owner' }
     ];
     const stoDetails = [
-      { STO_Detail_ID: 'STO-20261222-001-I0001', No_STO: 'STO-20261222-001', ID_Stok: 'LOT-261222-A01F2', Kode_Lokator: 'R-A01-01', No_PO_Internal: 'PO-INT-2026-088', Kode_Barang: 'MAT-SYN-0042', Brand: 'AEROSTRIDE', Deskripsi: 'Synthetic Leather Matte 1.2mm', Ukuran: '137 CM', Warna: 'Jet Black', Qty_Sistem: 450, Qty_Fisik: 447, Selisih: -3, Keterangan: 'Sisa potong ujung roll' },
-      { STO_Detail_ID: 'STO-20261222-001-I0002', No_STO: 'STO-20261222-001', ID_Stok: 'LOT-261222-B09C4', Kode_Lokator: 'R-B02-01', No_PO_Internal: 'PO-INT-2026-091', Kode_Barang: 'MAT-MSH-0108', Brand: 'VELOCITA', Deskripsi: 'Sandwich Air Mesh Breathable', Ukuran: '150 CM', Warna: 'Cloud White', Qty_Sistem: 820, Qty_Fisik: 820, Selisih: 0, Keterangan: 'Sesuai fisik' }
+      { STO_Detail_ID: 'STO-DEMO-001-I0001', No_STO: 'STO-DEMO-001', ID_Stok: stok[0].ID_Stok, Kode_Lokator: stok[0].Kode_Lokator, No_PO_Internal: stok[0].No_PO_Internal, Kode_Barang: stok[0].Kode_Barang, Brand: stok[0].Brand, Deskripsi: stok[0].Deskripsi, Ukuran: stok[0].Ukuran, Warna: stok[0].Warna, Qty_Sistem: stok[0].Qty_Saldo, Qty_Fisik: Math.max(0, stok[0].Qty_Saldo - 5), Selisih: -5, Keterangan: 'Selisih 5 pcs rusak sudut' },
+      { STO_Detail_ID: 'STO-DEMO-001-I0002', No_STO: 'STO-DEMO-001', ID_Stok: stok[8].ID_Stok, Kode_Lokator: stok[8].Kode_Lokator, No_PO_Internal: stok[8].No_PO_Internal, Kode_Barang: stok[8].Kode_Barang, Brand: stok[8].Brand, Deskripsi: stok[8].Deskripsi, Ukuran: stok[8].Ukuran, Warna: stok[8].Warna, Qty_Sistem: stok[8].Qty_Saldo, Qty_Fisik: stok[8].Qty_Saldo, Selisih: 0, Keterangan: 'Sesuai fisik' },
+      { STO_Detail_ID: 'STO-DEMO-001-I0003', No_STO: 'STO-DEMO-001', ID_Stok: stok[11].ID_Stok, Kode_Lokator: stok[11].Kode_Lokator, No_PO_Internal: stok[11].No_PO_Internal, Kode_Barang: stok[11].Kode_Barang, Brand: stok[11].Brand, Deskripsi: stok[11].Deskripsi, Ukuran: stok[11].Ukuran, Warna: stok[11].Warna, Qty_Sistem: stok[11].Qty_Saldo, Qty_Fisik: stok[11].Qty_Saldo, Selisih: 0, Keterangan: 'Sesuai fisik' }
     ];
 
     const demoUsers = [
-      { User_ID: 'USR-OWN', Username: 'owner', Nama_Lengkap: 'Bapak Owner (Eksekutif)', Role: 'Owner', Status: 'Aktif', Last_Login: new Date().toISOString() },
-      { User_ID: 'USR-MGR', Username: 'manager', Nama_Lengkap: 'Budi Santoso (Manager)', Role: 'Manager', Status: 'Aktif', Last_Login: new Date().toISOString() },
-      { User_ID: 'USR-ADM', Username: 'admin', Nama_Lengkap: 'Rudi Hartono (Admin Gudang)', Role: 'Admin', Status: 'Aktif', Last_Login: new Date().toISOString() }
+      { User_ID: 'USR-OWN', Username: 'owner', Nama_Lengkap: 'Owner Latihan (Demo)', Role: 'Owner', Status: 'Aktif', Last_Login: new Date().toISOString() },
+      { User_ID: 'USR-MGR', Username: 'manager', Nama_Lengkap: 'Budi Santoso (Manager Demo)', Role: 'Manager', Status: 'Aktif', Last_Login: new Date().toISOString() },
+      { User_ID: 'USR-ADM', Username: 'admin', Nama_Lengkap: 'Rudi Hartono (Admin Demo)', Role: 'Admin', Status: 'Aktif', Last_Login: new Date().toISOString() }
     ];
 
     const strukTemplates = [
@@ -262,17 +505,24 @@
     ];
 
     return {
-      settings: { COMPANY_NAME: 'WMS GUDANG MATERIAL', COMPANY_ADDRESS: 'Kawasan Industri Manufaktur — Gudang Material Utama', COMPANY_PHONE: '(021) 555-0199' },
+      settings: { COMPANY_NAME: 'WMS GUDANG MATERIAL (MODE LATIHAN)', COMPANY_ADDRESS: 'Area Simulasi Training Operator Gudang', COMPANY_PHONE: '(021) 555-0199' },
       masters: { lokator: lokator, supplier: supplier, po: po, material: material, produksi: lines },
       stok: stok,
       packinglist: { headers: plHeaders, details: plDetails },
-      transaksi: { masuk: txMasuk, keluar: txKeluar, retur: [], mutasi: [] },
+      transaksi: { masuk: txMasuk, keluar: txKeluar, retur: txRetur, mutasi: txMutasi },
       sto: { headers: stoHeaders, details: stoDetails },
       users: demoUsers,
-      audit: [{ Log_ID: 'LOG-DEMO-01', Timestamp: new Date().toISOString(), User: 'owner (Owner)', Aksi: 'INIT_DEMO', Target_Sheet: 'SYSTEM', Jumlah_Baris: 1, Ringkasan: 'Mode Preview Lokal aktif (isi GAS_URL di js/config.js untuk koneksi Google Sheets live)' }],
+      audit: [{ Log_ID: 'LOG-DEMO-01', Timestamp: new Date().toISOString(), User: 'SYSTEM', Aksi: 'INIT_TRAINING_DEMO', Target_Sheet: 'SIMULASI', Jumlah_Baris: stok.length, Ringkasan: 'Mode Latihan aktif dengan ' + stok.length + ' lot stok acak. Aman — tidak mengubah Google Sheets live.' }],
       struk: { templates: strukTemplates, printer: { lebar: 58, metode: 'dialog', rangkap: 1, potong: true, beep: false, hemat: false } },
       docEngine: { templates: deTemplates, pejabat: [{ id: 'PJB-01', nama: 'Budi Santoso', jabatan: 'Manager Gudang', nip: 'MGR-001', aktif: 'Aktif' }], dokumenTerbaru: [] }
     };
+  }
+
+  function resetDemoDb() {
+    const db = seedDemoDb();
+    saveDemoDb(db);
+    clearCachedBoot();
+    return db;
   }
 
   function loadDemoDb() {
@@ -815,6 +1065,10 @@
   global.WMSApi = {
     call: callApi,
     isDemoMode: isDemoMode,
+    hasLiveGasUrl: hasLiveGasUrl,
+    getUrlDemoParam: getUrlDemoParam,
+    setDemoMode: setDemoMode,
+    resetDemoDb: resetDemoDb,
     getToken: getToken,
     setToken: setToken,
     getCachedBoot: getCachedBoot,
