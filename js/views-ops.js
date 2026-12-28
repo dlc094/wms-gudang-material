@@ -990,10 +990,20 @@
             <h2 class="text-base font-bold text-on-surface">${tr('nav_packinglist')}</h2>
             <p class="text-xs text-on-surface-variant">${tr('sub_packinglist')}</p>
           </div>
-          <button onclick="WMSViewsOps.openAddPackinglistModal()" class="h-11 px-4 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center gap-1.5">
-            <span class="material-symbols-outlined text-[18px]">add_box</span>
-            <span>${tr('btn_add_pl')}</span>
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="DocEngineUI.exportQuickRekap('masuk','xlsx')" class="h-11 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px]">table_view</span>
+              <span>Rekap Masuk (Excel)</span>
+            </button>
+            <button type="button" onclick="WMSApp.openReport('rekap_masuk','')" class="h-11 px-3 rounded-lg border border-border-structural bg-white hover:bg-slate-50 text-on-surface font-bold text-xs flex items-center gap-1">
+              <span class="material-symbols-outlined text-[17px]">filter_alt</span>
+              <span>Filter Rekap</span>
+            </button>
+            <button onclick="WMSViewsOps.openAddPackinglistModal()" class="h-11 px-4 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px]">add_box</span>
+              <span>${tr('btn_add_pl')}</span>
+            </button>
+          </div>
         </div>
 
         <!-- Filter Bar -->
@@ -1950,7 +1960,24 @@
           </div>
         </form>
         ` : `
-        <div class="wms-card overflow-x-auto">
+        <div class="wms-card overflow-hidden">
+          <div class="px-4 py-3 border-b border-border-table bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider text-on-surface">Riwayat Pengeluaran ke Produksi (${(st.transaksi.keluar || []).length} baris)</div>
+              <div class="text-[11px] text-on-surface-variant">Unduh langsung seluruh rekap barang keluar ke Excel (.xlsx) atau buka filter tanggal &amp; line di Pusat Laporan.</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="DocEngineUI.exportQuickRekap('keluar','xlsx')" class="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[17px]">table_view</span>
+                <span>Unduh Rekap Keluar (Excel)</span>
+              </button>
+              <button type="button" onclick="WMSApp.openReport('rekap_keluar','')" class="h-9 px-3 rounded-lg border border-border-structural bg-white hover:bg-slate-50 text-on-surface font-bold text-xs flex items-center gap-1">
+                <span class="material-symbols-outlined text-[16px]">filter_alt</span>
+                <span>Filter Tanggal &amp; Preview</span>
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
           <table class="wms-table w-full text-left text-xs">
             <thead>
               <tr>
@@ -1975,6 +2002,7 @@
               }).join('') || '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Belum ada transaksi pengeluaran.</td></tr>'}
             </tbody>
           </table>
+          </div>
         </div>`}
       </div>
     `;
