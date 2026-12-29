@@ -25,6 +25,7 @@
   let _mutasiJenis = 'Pindah_Lokator';
   let _mutasiForm = { qty: '', lokTujuan: '', alasan: '' };
   let _plFilter = { q: '', sumber: '', status: '' };
+  let _plDoneCollapsed = false;
   let _plFormItems = [];
   let _plEditingNo = null; // null = mode tambah baru, string = mode edit Owner
   let _lastValidatedLots = [];
@@ -973,18 +974,122 @@
   function renderPackinglist() {
     const st = global.WMSApp.state;
     const owner = isOwnerUser();
-    const list = (st.packinglist.headers || []).filter(function (h) {
+    const baseList = (st.packinglist.headers || []).filter(function (h) {
       if (_plFilter.sumber && h.Sumber !== _plFilter.sumber) return false;
-      if (_plFilter.status && h.Status_Bongkar !== _plFilter.status) return false;
       if (_plFilter.q) {
         const hay = (h.No_Packinglist + ' ' + (h.No_Kontainer || '') + ' ' + h.No_PO_Internal + ' ' + h.Supplier_Nama).toLowerCase();
         if (hay.indexOf(_plFilter.q.toLowerCase()) === -1) return false;
       }
       return true;
     });
+    const list = baseList.filter(function (h) {
+      if (_plFilter.status && h.Status_Bongkar !== _plFilter.status) return false;
+      return true;
+    });
+
+    const isDoneStatus = function (h) {
+      return String(h.Status_Bongkar || '').trim() === 'Selesai';
+    };
+    const countMenunggu = baseList.filter(function (h) { return String(h.Status_Bongkar || '').trim() === 'Menunggu Bongkar'; }).length;
+    const countParsial = baseList.filter(function (h) { return String(h.Status_Bongkar || '').trim() === 'Parsial'; }).length;
+    const totalDoneAll = baseList.filter(function (h) { return isDoneStatus(h); }).length;
+
+    const pendingList = list.filter(function (h) { return !isDoneStatus(h); });
+    const doneList = list.filter(function (h) { return isDoneStatus(h); });
+
+    const showPending = !_plFilter.status || _plFilter.status !== 'Selesai';
+    const showDone = !_plFilter.status || _plFilter.status === 'Selesai';
+    const isDoneBodyVisible = !_plDoneCollapsed || _plFilter.status === 'Selesai';
+
+    const pendingQtySum = pendingList.reduce(function (s, h) { return s + Number(h.Total_Qty || 0); }, 0);
+    const doneQtySum = doneList.reduce(function (s, h) { return s + Number(h.Total_Qty || 0); }, 0);
+
+    function statusBadgeClass(status) {
+      const s = String(status || '').trim();
+      if (s === 'Selesai') return 'bg-emerald-100 text-emerald-800';
+      if (s === 'Parsial') return 'bg-sky-100 text-sky-800';
+      return 'bg-amber-100 text-amber-800';
+    }
+
+    function renderMobileCards(items, isDone, emptyText) {
+      if (!items.length) {
+        return `<div class="p-6 text-center text-xs text-slate-400">${esc(emptyText)}</div>`;
+      }
+      return `<div class="p-3 grid grid-cols-1 gap-3">${items.map(function (h) {
+        const primaryBtn = isDone
+          ? `<button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="flex-1 h-10 rounded-lg border border-border-structural bg-slate-50 hover:bg-slate-100 text-on-surface font-bold text-xs inline-flex items-center justify-center gap-1"><span class="material-symbols-outlined text-[16px]">visibility</span><span>${tr('btn_view_detail')}</span></button>`
+          : `<button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="flex-1 h-10 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs">${tr('btn_validate_unload')}</button>`;
+        return `
+          <div class="rounded-xl border ${isDone ? 'border-border-table bg-white' : 'border-amber-200/90 bg-amber-50/20'} p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <span class="font-mono-data font-bold text-sm text-on-surface">${esc(h.No_Packinglist)}</span>
+                <span class="ml-1.5 font-mono-data text-[10px] text-slate-500">${esc(String(h.Tgl_Packinglist || '').slice(0, 10))}</span>
+                ${h.No_Kontainer ? `<div class="font-mono-data text-[11px] text-slate-500">Kontainer: ${esc(h.No_Kontainer)}</div>` : ''}
+              </div>
+              <div class="flex gap-1 shrink-0">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Sumber === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(h.Sumber)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${statusBadgeClass(h.Status_Bongkar)}">${esc(h.Status_Bongkar)}</span>
+              </div>
+            </div>
+            <div class="text-xs text-on-surface-variant">
+              <div>PO: <strong class="font-mono-data text-on-surface">${esc(h.No_PO_Internal)}</strong> • ${esc(h.Supplier_Nama || h.Supplier_ID)}</div>
+              <div class="mt-0.5">Item: <strong>${num(h.Total_Item)}</strong> • Qty: <strong class="font-mono-data">${num(h.Total_Qty)}</strong> • Nilai: <strong class="font-mono-data text-emerald-700">${rp(h.Total_Nilai)}</strong></div>
+            </div>
+            <div class="flex gap-2 pt-1">
+              ${primaryBtn}
+              ${owner ? `<button onclick="WMSViewsOps.openAddPackinglistModal('${esc(h.No_Packinglist)}')" class="h-10 px-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold text-xs">Edit</button>` : ''}
+              <button onclick="WMSApp.openReport('packinglist','${esc(h.No_Packinglist)}')" class="h-10 px-3 rounded-lg border border-primary-container text-primary-container font-bold text-xs">PDF</button>
+            </div>
+          </div>`;
+      }).join('')}</div>`;
+    }
+
+    function renderDesktopTable(items, isDone, emptyText) {
+      return `
+        <div class="hidden md:block overflow-x-auto">
+          <table class="wms-table w-full text-left text-xs">
+            <thead>
+              <tr>
+                <th class="px-4 py-3">No. Packinglist</th>
+                <th class="px-4 py-3">${tr('lbl_container')}</th>
+                <th class="px-4 py-3">Sumber</th>
+                <th class="px-4 py-3">Supplier</th>
+                <th class="px-4 py-3">PO Internal</th>
+                <th class="px-4 py-3 text-right">Item / Qty</th>
+                <th class="px-4 py-3 text-right">Total Nilai (Harga)</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map(function (h) {
+                const actionBtn = isDone
+                  ? `<button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg border border-border-structural bg-slate-50 hover:bg-slate-100 text-on-surface font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">visibility</span>${tr('btn_view_detail')}</button>`
+                  : `<button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-[11px]">${tr('btn_validate_unload')}</button>`;
+                return `<tr class="${isDone ? '' : 'bg-amber-50/20'}">
+                  <td class="px-4 py-3"><div class="font-mono-data font-bold text-on-surface">${esc(h.No_Packinglist)}</div><div class="text-[10px] font-mono-data text-slate-500">${esc(String(h.Tgl_Packinglist || '').slice(0, 10))}</div></td>
+                  <td class="px-4 py-3 font-mono-data font-semibold text-slate-700">${esc(h.No_Kontainer || '-')}</td>
+                  <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Sumber === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(h.Sumber)}</span></td>
+                  <td class="px-4 py-3">${esc(h.Supplier_Nama || h.Supplier_ID)}</td>
+                  <td class="px-4 py-3 font-mono-data">${esc(h.No_PO_Internal)}</td>
+                  <td class="px-4 py-3 font-mono-data text-right">${num(h.Total_Item)} / <strong>${num(h.Total_Qty)}</strong></td>
+                  <td class="px-4 py-3 font-mono-data text-right font-bold text-emerald-700">${rp(h.Total_Nilai)}</td>
+                  <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${statusBadgeClass(h.Status_Bongkar)}">${esc(h.Status_Bongkar)}</span></td>
+                  <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                    ${owner ? `<button onclick="WMSViewsOps.openAddPackinglistModal('${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button>` : ''}
+                    ${actionBtn}
+                    <button onclick="WMSApp.openReport('packinglist','${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 font-bold text-[11px]">PDF</button>
+                  </td>
+                </tr>`;
+              }).join('') || `<tr><td colspan="9" class="px-4 py-7 text-center text-slate-400">${esc(emptyText)}</td></tr>`}
+            </tbody>
+          </table>
+        </div>`;
+    }
 
     const html = `
-      <div class="wms-view-enter space-y-4">
+      <div class="wms-view-enter space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-base font-bold text-on-surface">${tr('nav_packinglist')}</h2>
@@ -1006,90 +1111,124 @@
           </div>
         </div>
 
-        <!-- Filter Bar -->
-        <div class="wms-card p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-          <input id="plSearchInput" type="text" value="${esc(_plFilter.q)}" oninput="WMSViewsOps.setPlFilter('q',this.value)" placeholder="Cari No. Packinglist / Kontainer / PO / Supplier..." class="sm:col-span-2 h-10 rounded-lg border-border-structural text-xs" />
-          <select onchange="WMSViewsOps.setPlFilter('sumber',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
-            <option value="">Semua Sumber (Lokal &amp; Import)</option>
-            <option value="Lokal" ${_plFilter.sumber === 'Lokal' ? 'selected' : ''}>Lokal</option>
-            <option value="Import" ${_plFilter.sumber === 'Import' ? 'selected' : ''}>Import</option>
-          </select>
-          <select onchange="WMSViewsOps.setPlFilter('status',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
-            <option value="">Semua Status</option>
-            <option value="Menunggu Bongkar" ${_plFilter.status === 'Menunggu Bongkar' ? 'selected' : ''}>Menunggu Bongkar</option>
-            <option value="Parsial" ${_plFilter.status === 'Parsial' ? 'selected' : ''}>Parsial</option>
-            <option value="Selesai" ${_plFilter.status === 'Selesai' ? 'selected' : ''}>Selesai</option>
-          </select>
+        <!-- Filter Bar + Quick Status Pills -->
+        <div class="wms-card p-3.5 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+            <input id="plSearchInput" type="text" value="${esc(_plFilter.q)}" oninput="WMSViewsOps.setPlFilter('q',this.value)" placeholder="Cari No. Packinglist / Kontainer / PO / Supplier..." class="sm:col-span-2 h-10 rounded-lg border-border-structural text-xs" />
+            <select onchange="WMSViewsOps.setPlFilter('sumber',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+              <option value="">Semua Sumber (Lokal &amp; Import)</option>
+              <option value="Lokal" ${_plFilter.sumber === 'Lokal' ? 'selected' : ''}>Lokal</option>
+              <option value="Import" ${_plFilter.sumber === 'Import' ? 'selected' : ''}>Import</option>
+            </select>
+            <select onchange="WMSViewsOps.setPlFilter('status',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+              <option value="">Semua Status</option>
+              <option value="Menunggu Bongkar" ${_plFilter.status === 'Menunggu Bongkar' ? 'selected' : ''}>Menunggu Bongkar</option>
+              <option value="Parsial" ${_plFilter.status === 'Parsial' ? 'selected' : ''}>Parsial</option>
+              <option value="Selesai" ${_plFilter.status === 'Selesai' ? 'selected' : ''}>Selesai</option>
+            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-border-table text-[11px]">
+            <button type="button" onclick="WMSViewsOps.setPlFilter('status','')" class="h-8 px-3 rounded-full font-bold inline-flex items-center gap-1.5 transition-colors ${!_plFilter.status ? 'bg-primary-container text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}">
+              <span>Semua</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-data ${!_plFilter.status ? 'bg-white/20 text-white' : 'bg-white text-slate-700'}">${baseList.length}</span>
+            </button>
+            <button type="button" onclick="WMSViewsOps.setPlFilter('status','Menunggu Bongkar')" class="h-8 px-3 rounded-full font-bold inline-flex items-center gap-1.5 transition-colors ${_plFilter.status === 'Menunggu Bongkar' ? 'bg-amber-600 text-white' : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200'}">
+              <span class="material-symbols-outlined text-[15px]">pending_actions</span>
+              <span>Menunggu Bongkar</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-data ${_plFilter.status === 'Menunggu Bongkar' ? 'bg-white/20 text-white' : 'bg-amber-200/80 text-amber-950'}">${countMenunggu}</span>
+            </button>
+            ${countParsial > 0 ? `
+            <button type="button" onclick="WMSViewsOps.setPlFilter('status','Parsial')" class="h-8 px-3 rounded-full font-bold inline-flex items-center gap-1.5 transition-colors ${_plFilter.status === 'Parsial' ? 'bg-sky-600 text-white' : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200'}">
+              <span class="material-symbols-outlined text-[15px]">hourglass_top</span>
+              <span>Parsial</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-data ${_plFilter.status === 'Parsial' ? 'bg-white/20 text-white' : 'bg-sky-200/80 text-sky-950'}">${countParsial}</span>
+            </button>` : ''}
+            <button type="button" onclick="WMSViewsOps.setPlFilter('status','Selesai')" class="h-8 px-3 rounded-full font-bold inline-flex items-center gap-1.5 transition-colors ${_plFilter.status === 'Selesai' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200'}">
+              <span class="material-symbols-outlined text-[15px]">check_circle</span>
+              <span>Selesai</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-data ${_plFilter.status === 'Selesai' ? 'bg-white/20 text-white' : 'bg-emerald-200/80 text-emerald-950'}">${totalDoneAll}</span>
+            </button>
+          </div>
         </div>
 
-        <!-- Mobile Card List (< md) -->
-        <div class="grid grid-cols-1 gap-3 md:hidden">
-          ${list.map(function (h) {
-            return `
-              <div class="wms-card p-4 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <div>
-                    <span class="font-mono-data font-bold text-sm text-on-surface">${esc(h.No_Packinglist)}</span>
-                    ${h.No_Kontainer ? `<div class="font-mono-data text-[11px] text-slate-500">Kontainer: ${esc(h.No_Kontainer)}</div>` : ''}
-                  </div>
-                  <div class="flex gap-1">
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Sumber === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(h.Sumber)}</span>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Status_Bongkar === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${esc(h.Status_Bongkar)}</span>
-                  </div>
+        <!-- SEKSI 1: ANTREAN MENUNGGU BONGKAR / PARSIAL -->
+        ${showPending ? `
+        <section class="wms-card overflow-hidden border-t-[3px] border-t-semantic-amber shadow-sm">
+          <div class="px-4 py-3 bg-amber-50/85 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[20px]">pending_actions</span>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="text-sm font-extrabold text-amber-950">${tr('pl_sec_pending')}</h3>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-data font-bold ${pendingList.length ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'}">${pendingList.length} PL</span>
                 </div>
-                <div class="text-xs text-on-surface-variant">
-                  <div>PO: <strong class="font-mono-data text-on-surface">${esc(h.No_PO_Internal)}</strong> • ${esc(h.Supplier_Nama || h.Supplier_ID)}</div>
-                  <div class="mt-0.5">Item: <strong>${num(h.Total_Item)}</strong> • Qty: <strong class="font-mono-data">${num(h.Total_Qty)}</strong> • Nilai: <strong class="font-mono-data text-emerald-700">${rp(h.Total_Nilai)}</strong></div>
-                </div>
-                <div class="flex gap-2 pt-1">
-                  <button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="flex-1 h-10 rounded-lg bg-secondary-container text-white font-bold text-xs">${tr('btn_validate_unload')}</button>
-                  ${owner ? `<button onclick="WMSViewsOps.openAddPackinglistModal('${esc(h.No_Packinglist)}')" class="h-10 px-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold text-xs">Edit</button>` : ''}
-                  <button onclick="WMSApp.openReport('packinglist','${esc(h.No_Packinglist)}')" class="h-10 px-3 rounded-lg border border-primary-container text-primary-container font-bold text-xs">PDF</button>
-                </div>
-              </div>`;
-          }).join('') || '<div class="wms-card p-8 text-center text-xs text-slate-400">Belum ada data Packinglist.</div>'}
-        </div>
+                <p class="text-[11px] text-amber-900/80">${tr('pl_sec_pending_sub')}</p>
+              </div>
+            </div>
+            ${pendingList.length ? `<div class="text-[11px] font-mono-data font-bold text-amber-900 bg-white/80 border border-amber-200 px-2.5 py-1 rounded-lg">Total Qty: ${num(pendingQtySum)}</div>` : ''}
+          </div>
 
-        <!-- Desktop Table (>= md) -->
-        <div class="hidden md:block wms-card overflow-x-auto">
-          <table class="wms-table w-full text-left text-xs">
-            <thead>
-              <tr>
-                <th class="px-4 py-3">No. Packinglist</th>
-                <th class="px-4 py-3">${tr('lbl_container')}</th>
-                <th class="px-4 py-3">Sumber</th>
-                <th class="px-4 py-3">Supplier</th>
-                <th class="px-4 py-3">PO Internal</th>
-                <th class="px-4 py-3 text-right">Item / Qty</th>
-                <th class="px-4 py-3 text-right">Total Nilai (Harga)</th>
-                <th class="px-4 py-3">Status</th>
-                <th class="px-4 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${list.map(function (h) {
-                return `<tr>
-                  <td class="px-4 py-3"><div class="font-mono-data font-bold text-on-surface">${esc(h.No_Packinglist)}</div><div class="text-[10px] font-mono-data text-slate-500">${esc(String(h.Tgl_Packinglist || '').slice(0, 10))}</div></td>
-                  <td class="px-4 py-3 font-mono-data font-semibold text-slate-700">${esc(h.No_Kontainer || '-')}</td>
-                  <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${h.Sumber === 'Import' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">${esc(h.Sumber)}</span></td>
-                  <td class="px-4 py-3">${esc(h.Supplier_Nama || h.Supplier_ID)}</td>
-                  <td class="px-4 py-3 font-mono-data">${esc(h.No_PO_Internal)}</td>
-                  <td class="px-4 py-3 font-mono-data text-right">${num(h.Total_Item)} / <strong>${num(h.Total_Qty)}</strong></td>
-                  <td class="px-4 py-3 font-mono-data text-right font-bold text-emerald-700">${rp(h.Total_Nilai)}</td>
-                  <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${h.Status_Bongkar === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${esc(h.Status_Bongkar)}</span></td>
-                  <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                    ${owner ? `<button onclick="WMSViewsOps.openAddPackinglistModal('${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-[11px] inline-flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">edit</span>Edit</button>` : ''}
-                    <button onclick="WMSViewsOps.openUnloading('${esc(h.No_Packinglist)}')" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-[11px]">${tr('btn_validate_unload')}</button>
-                    <button onclick="WMSApp.openReport('packinglist','${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 font-bold text-[11px]">PDF</button>
-                  </td>
-                </tr>`;
-              }).join('') || '<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Tidak ada Packinglist sesuai filter.</td></tr>'}
-            </tbody>
-          </table>
-        </div>
+          <div class="md:hidden">${renderMobileCards(pendingList, false, tr('pl_empty_pending'))}</div>
+          ${renderDesktopTable(pendingList, false, tr('pl_empty_pending'))}
+        </section>` : ''}
+
+        <!-- PEMISAH VISUAL ANTARA ANTREAN BONGKAR & SELESAI -->
+        ${showPending && showDone ? `
+        <div class="flex items-center gap-3 py-1 select-none" aria-hidden="true">
+          <div class="h-px flex-1 bg-slate-300"></div>
+          <span class="px-3 py-1 rounded-full bg-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px] text-emerald-700">task_alt</span>
+            <span>Riwayat Selesai Dibongkar</span>
+          </span>
+          <div class="h-px flex-1 bg-slate-300"></div>
+        </div>` : ''}
+
+        <!-- SEKSI 2: SUDAH SELESAI DIBONGKAR -->
+        ${showDone ? `
+        <section class="wms-card overflow-hidden border-t-[3px] border-t-semantic-emerald">
+          <div class="px-4 py-3 bg-emerald-50/75 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[20px]">check_circle</span>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="text-sm font-extrabold text-emerald-950">${tr('pl_sec_done')}</h3>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-data font-bold bg-emerald-600 text-white">${doneList.length} PL</span>
+                </div>
+                <p class="text-[11px] text-emerald-900/80">${tr('pl_sec_done_sub')}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              ${doneList.length ? `<div class="hidden sm:block text-[11px] font-mono-data font-bold text-emerald-900 bg-white/80 border border-emerald-200 px-2.5 py-1 rounded-lg">Total Qty: ${num(doneQtySum)}</div>` : ''}
+              ${_plFilter.status !== 'Selesai' ? `
+                <button type="button" onclick="WMSViewsOps.togglePlDoneSection()" class="h-8 px-2.5 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-900 font-bold text-[11px] inline-flex items-center gap-1">
+                  <span class="material-symbols-outlined text-[16px]">${isDoneBodyVisible ? 'expand_less' : 'expand_more'}</span>
+                  <span>${isDoneBodyVisible ? tr('btn_hide_section') : tr('btn_show_section')}</span>
+                </button>` : ''}
+            </div>
+          </div>
+
+          ${isDoneBodyVisible ? `
+            <div class="md:hidden">${renderMobileCards(doneList, true, tr('pl_empty_done'))}</div>
+            ${renderDesktopTable(doneList, true, tr('pl_empty_done'))}
+          ` : `
+            <div class="px-4 py-3 text-xs text-slate-500 flex items-center justify-between bg-slate-50/70">
+              <span>${doneList.length} Packinglist selesai disembunyikan agar fokus pada antrean bongkar.</span>
+              <button type="button" onclick="WMSViewsOps.togglePlDoneSection()" class="font-bold text-emerald-700 hover:underline">${tr('btn_show_section')}</button>
+            </div>
+          `}
+        </section>` : ''}
       </div>
     `;
     document.getElementById('mainContent').innerHTML = html;
+  }
+
+  function togglePlDoneSection() {
+    _plDoneCollapsed = !_plDoneCollapsed;
+    renderPackinglist();
   }
 
   function setPlFilter(k, v) {
@@ -3612,6 +3751,7 @@
     renderDashboard: renderDashboard,
     renderPackinglist: renderPackinglist,
     setPlFilter: setPlFilter,
+    togglePlDoneSection: togglePlDoneSection,
     openAddPackinglistModal: openAddPackinglistModal,
     downloadPlTemplate: downloadPlTemplate,
     handlePlUpload: handlePlUpload,
