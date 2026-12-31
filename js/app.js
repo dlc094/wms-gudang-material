@@ -501,11 +501,45 @@
     }
   }
 
+  function saveBootCache() {
+    try {
+      global.WMSApi.setCachedBoot({
+        user: state.user,
+        settings: state.settings,
+        dashboard: state.dashboard,
+        masters: state.masters,
+        stok: state.stok,
+        packinglist: state.packinglist,
+        transaksi: state.transaksi,
+        sto: state.sto,
+        wip: state.wip,
+        struk: state.struk,
+        docEngine: state.docEngine
+      });
+    } catch (e) {}
+  }
+
+  function applyWipData(wipData) {
+    if (!wipData) return;
+    state.wip = {
+      stok: normalizeRows(wipData.stok),
+      plHeaders: normalizeRows(wipData.plHeaders),
+      plDetails: normalizeRows(wipData.plDetails),
+      masuk: normalizeRows(wipData.masuk),
+      keluar: normalizeRows(wipData.keluar),
+      retur: normalizeRows(wipData.retur)
+    };
+    saveBootCache();
+    renderChrome();
+  }
+
   global.WMSApp = {
     state: state,
     go: go,
     openReport: openReport,
     refreshData: refreshData,
+    saveBootCache: saveBootCache,
+    applyWipData: applyWipData,
     logout: logout,
     quickDemoLogin: quickDemoLogin,
     enterTrainingDemo: enterTrainingDemo,

@@ -30,7 +30,7 @@
       if (Number(s.Qty_Saldo || 0) <= 0) return false;
       if (_stokFilter.tipe && !sameKey(s.Tipe_Lokator, _stokFilter.tipe)) return false;
       if (_stokFilter.lokator && !sameKey(s.Kode_Lokator, _stokFilter.lokator)) return false;
-      if (_stokFilter.po && !sameKey(s.No_PO_Internal, _stokFilter.po)) return false;
+      if (_stokFilter.po && String(s.No_PO_Internal || '').toLowerCase().indexOf(_stokFilter.po.trim().toLowerCase()) === -1) return false;
       if (_stokFilter.brand && !sameKey(s.Brand, _stokFilter.brand)) return false;
       if (_stokFilter.q) {
         const hay = [s.ID_Stok, s.Kode_Lokator, s.No_PO_Internal, s.No_Packinglist, s.Brand, s.Deskripsi, s.Nama_Mandarin, s.Kode_Barang, s.Ukuran, s.Warna].join(' ').toLowerCase();
@@ -73,10 +73,11 @@
             <option value="Reject" ${_stokFilter.tipe === 'Reject' ? 'selected' : ''}>Reject</option>
             <option value="Allowance" ${_stokFilter.tipe === 'Allowance' ? 'selected' : ''}>Allowance</option>
           </select>
-          <select onchange="WMSViewsInv.setStokFilter('po',this.value)" class="h-10 rounded-lg border-border-structural font-mono-data text-xs">
-            <option value="">Semua PO Internal</option>
-            ${pos.map(function (p) { return `<option value="${esc(p)}" ${_stokFilter.po === p ? 'selected' : ''}>${esc(p)}</option>`; }).join('')}
-          </select>
+          <div class="relative">
+            <input id="stokPoFilterInput" type="text" list="stokPoFilterList" value="${esc(_stokFilter.po)}" oninput="WMSViewsInv.setStokFilter('po',this.value)" placeholder="Ketik / Pilih PO..." class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs pr-7" />
+            <datalist id="stokPoFilterList">${pos.map(function (p) { return `<option value="${esc(p)}"></option>`; }).join('')}</datalist>
+            ${_stokFilter.po ? `<button type="button" onclick="WMSViewsInv.setStokFilter('po','')" class="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"><span class="material-symbols-outlined text-[15px]">close</span></button>` : ''}
+          </div>
           <select onchange="WMSViewsInv.setStokFilter('brand',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
             <option value="">Semua Brand</option>
             ${brands.map(function (b) { return `<option value="${esc(b)}" ${_stokFilter.brand === b ? 'selected' : ''}>${esc(b)}</option>`; }).join('')}
@@ -154,8 +155,8 @@
   function setStokFilter(k, v) {
     _stokFilter[k] = v;
     renderStok();
-    if (k === 'q') {
-      const inp = document.getElementById('stokSearchInput');
+    if (k === 'q' || k === 'po') {
+      const inp = document.getElementById(k === 'q' ? 'stokSearchInput' : 'stokPoFilterInput');
       if (inp) {
         inp.focus();
         try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}

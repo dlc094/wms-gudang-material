@@ -1371,6 +1371,12 @@
         return { success: true, data: { No_Terima: noTerima, No_Packinglist: noPl, Status_Bongkar: hdr.Status_Bongkar, lots: lots }, message: 'Packinglist Solo divalidasi & stok telah bersatu di Gudang WIP Sewing!' };
       }
 
+      const demoIso = function (d) {
+        const now = new Date().toISOString();
+        const s = String(d || '').trim();
+        return /^\d{4}-\d{2}-\d{2}$/.test(s) ? (s + 'T' + now.slice(11)) : now;
+      };
+
       if (action === 'wip.masuk.create') {
         const sumber = String(data.Sumber_Masuk || '').trim();
         const pengirim = String(data.Nama_Pengirim || '').trim();
@@ -1379,8 +1385,9 @@
         const items = data.items || [];
         if (!pengirim || !penerima || !items.length) return { success: false, message: 'Pengirim, penerima, dan minimal 1 item wajib diisi.' };
         const noTerima = rndId('WIP-IN');
-        const nowIso = new Date().toISOString();
+        const nowIso = demoIso(data.Tanggal_Masuk);
         const created = [];
+        const lots = [];
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
           const q = Number(it.Qty_Masuk || 0);
@@ -1415,15 +1422,17 @@
           };
           db.wip.masuk.unshift(row);
           created.push(row);
+          lots.push(Object.assign({}, lot));
         }
         saveDemoDb(db);
-        return { success: true, data: { No_Terima: noTerima, Tanggal_Masuk: nowIso, Sumber_Masuk: sumber, Nama_Pengirim: pengirim, Nama_Penerima: penerima, Kode_Lokator_Tujuan: lok, items: created }, message: 'Tanda Terima ' + noTerima + ' berhasil disimpan!' };
+        return { success: true, data: { No_Terima: noTerima, Tanggal_Masuk: nowIso, Sumber_Masuk: sumber, Nama_Pengirim: pengirim, Nama_Penerima: penerima, Kode_Lokator_Tujuan: lok, lots: lots, items: created }, message: 'Tanda Terima ' + noTerima + ' berhasil disimpan!' };
       }
 
       if (action === 'wip.keluar.create') {
         const noSlip = rndId('WIP-OUT');
-        const nowIso = new Date().toISOString();
+        const nowIso = demoIso(data.Tanggal_Keluar);
         const outItems = [];
+        const updatedLots = [];
         for (let i = 0; i < (data.items || []).length; i++) {
           const it = data.items[i];
           const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === it.ID_WIP_Stok; });
@@ -1433,7 +1442,8 @@
           const kOut = Number(it.Jumlah_Kemasan || 0);
           lot.Qty_Saldo = Number(lot.Qty_Saldo) - q;
           lot.Jumlah_Kemasan = Math.max(0, Number(lot.Jumlah_Kemasan || 0) - kOut);
-          lot.Updated_At = nowIso;
+          lot.Updated_At = new Date().toISOString();
+          updatedLots.push({ ID_WIP_Stok: lot.ID_WIP_Stok, Qty_Saldo: lot.Qty_Saldo, Jumlah_Kemasan: lot.Jumlah_Kemasan, Updated_At: lot.Updated_At });
           const row = {
             No_Slip_Keluar: noSlip, Tanggal_Keluar: nowIso, Tujuan_Perakitan: data.Tujuan_Perakitan,
             Nama_Peminta: data.Nama_Peminta, Nama_Penyiap: data.Nama_Penyiap, ID_WIP_Stok: lot.ID_WIP_Stok,
@@ -1446,7 +1456,7 @@
           outItems.push(row);
         }
         saveDemoDb(db);
-        return { success: true, data: { No_Slip_Keluar: noSlip, Tanggal_Keluar: nowIso, Tujuan_Perakitan: data.Tujuan_Perakitan, Nama_Peminta: data.Nama_Peminta, Nama_Penyiap: data.Nama_Penyiap, items: outItems }, message: 'Pengeluaran WIP ke ' + data.Tujuan_Perakitan + ' tersimpan (' + noSlip + ')' };
+        return { success: true, data: { No_Slip_Keluar: noSlip, Tanggal_Keluar: nowIso, Tujuan_Perakitan: data.Tujuan_Perakitan, Nama_Peminta: data.Nama_Peminta, Nama_Penyiap: data.Nama_Penyiap, updatedLots: updatedLots, items: outItems }, message: 'Pengeluaran WIP ke ' + data.Tujuan_Perakitan + ' tersimpan (' + noSlip + ')' };
       }
 
       if (action === 'wip.keluar.cancel') {
