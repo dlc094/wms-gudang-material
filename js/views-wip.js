@@ -31,6 +31,7 @@
   let _plDoneCollapsed = false;
   let _plFormItems = [];
   let _plEditingNo = null;
+  let _plUploadState = null; // { fileName, groups: [{ header, items, errors }], hasPlCol, fallbackHeader }
 
   let _masukSub = 'form'; // 'form' | 'history'
   let _masukFilter = { q: '', sumber: '' };
@@ -543,7 +544,8 @@
             <p class="text-xs text-on-surface-variant">Wajib Nomor Packinglist &amp; Harga Satuan. Setelah divalidasi bongkar, stok otomatis <strong>bersatu di Lokator Gudang WIP Sewing</strong>.</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button onclick="WMSViewsWip.downloadPlSoloTemplate('xlsx')" class="h-9 px-3 rounded-lg border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">description</span>Template Excel</button>
+            <button onclick="WMSViewsWip.downloadPlSoloTemplate('xlsx')" class="h-10 px-3 rounded-lg border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">description</span>Template Excel</button>
+            <button onclick="WMSViewsWip.openPlSoloUploadModal()" class="h-10 px-4 rounded-lg bg-primary-container hover:bg-inverse-surface text-white font-bold text-xs flex items-center gap-1.5 shadow-sm"><span class="material-symbols-outlined text-[18px]">upload_file</span>Upload Excel PL Solo</button>
             <button onclick="WMSViewsWip.openPlSoloFormModal(null)" class="h-10 px-4 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center gap-1.5 shadow-sm"><span class="material-symbols-outlined text-[18px]">add_circle</span>Input Packinglist Solo Baru</button>
           </div>
         </div>
@@ -870,10 +872,89 @@
     render();
   }
 
+  function parseExcelNum(v) {
+    if (typeof v === 'number') return isNaN(v) ? 0 : v;
+    let s = String(v === undefined || v === null ? '' : v).trim();
+    if (!s) return 0;
+    s = s.replace(/Rp|IDR|USD|RMB|CNY|\$|¥|\s/gi, '');
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) {
+      s = s.replace(/,/g, '');
+    } else {
+      s = s.replace(',', '.');
+    }
+    const n = Number(s);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function parseExcelDate(v) {
+    if (!v && v !== 0) return '';
+    if (typeof v === 'number' && v > 25000 && v < 80000) {
+      const dt = new Date(Math.round((v - 25569) * 86400 * 1000));
+      if (!isNaN(dt.getTime())) return dt.toISOString().slice(0, 10);
+    }
+    const s = String(v).trim();
+    const mIso = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+    if (mIso) return mIso[1] + '-' + mIso[2].padStart(2, '0') + '-' + mIso[3].padStart(2, '0');
+    const mDmy = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
+    if (mDmy) return mDmy[3] + '-' + mDmy[2].padStart(2, '0') + '-' + mDmy[1].padStart(2, '0');
+    return '';
+  }
+
+  function parsePlSoloWorkbookRows(rows) {
+    const pick = function (obj, keys) {
+      const objKeys = Object.keys(obj);
+      for (let i = 0; i < keys.length; i++) {
+        const target = keys[i].toLowerCase().replace(/[^a-z0-9]/g, '');
+        const found = objKeys.find(function (k) { return k.toLowerCase().replace(/[^a-z0-9]/g, '') === target; });
+        if (found !== undefined && obj[found] !== '' && obj[found] !== null && obj[found] !== undefined) return obj[found];
+      }
+      return '';
+    };
+    return rows.map(function (r) {
+      const noPl = String(pick(r, ['No_Packinglist', 'No Packinglist', 'Nomor Packinglist', 'Packinglist', 'No PL', 'No_PL'])).trim();
+      const tglPl = parseExcelDate(pick(r, ['Tanggal_PL', 'Tgl_Packinglist', 'Tanggal Packinglist', 'Tanggal', 'Date']));
+      const curr = String(pick(r, ['Mata_Uang', 'Mata Uang', 'Currency']) || 'IDR').trim().toUpperCase();
+      const catatan = String(pick(r, ['Catatan', 'Note', 'Notes'])).trim();
+      const kode = String(pick(r, ['Kode_Barang', 'Kode Barang', 'Kode', 'SKU', 'Item Code'])).trim();
+      const desk = String(pick(r, ['Deskripsi', 'Deskripsi Komponen', 'Komponen', 'Nama Komponen', 'Nama Barang', 'Description'])).trim();
+      const po = String(pick(r, ['No_PO_Internal', 'PO Internal', 'No PO Internal', 'PO'])).trim();
+      const brand = String(pick(r, ['Brand', 'Merek'])).trim();
+      const size = String(pick(r, ['Size', 'Ukuran'])).trim();
+      const qty = parseExcelNum(pick(r, ['Qty_PCE', 'Qty_Packinglist', 'QTY (PCE)', 'QTY PCE', 'QTY', 'Qty', 'Jumlah']));
+      const kemRaw = String(pick(r, ['Jenis_Kemasan', 'Jenis Kemasan', 'Jns Kemasan', 'Kemasan', 'Pack Type', 'Pack']) || 'BE').trim().toUpperCase();
+      const jmlKem = parseExcelNum(pick(r, ['Jumlah_Kemasan', 'Jumlah Kemasan', 'Jml_Kemasan', 'Jml Kemasan', 'Total Kemasan', 'Pack Qty']));
+      const warna = String(pick(r, ['Warna', 'Color'])).trim();
+      const mandarin = String(pick(r, ['Nama_Mandarin', 'Nama Mandarin', 'Mandarin', 'Chinese Name'])).trim();
+      const remRaw = String(pick(r, ['Remark', 'Keterangan']) || 'Bulk').trim().toLowerCase();
+      const harga = parseExcelNum(pick(r, ['Harga_Satuan', 'Harga Satuan', 'Harga', 'Unit Price', 'Price']));
+      return {
+        _noPl: noPl,
+        _tglPl: tglPl,
+        _curr: (curr === 'USD' || curr === 'RMB') ? curr : 'IDR',
+        _catatan: catatan,
+        Kode_Barang: kode,
+        Deskripsi: desk,
+        No_PO_Internal: po,
+        Brand: brand || findBrandByPo(po),
+        Size: size,
+        Qty_Packinglist: qty,
+        Kemasan: kemRaw === 'PK' ? 'PK' : 'BE',
+        Jumlah_Kemasan: jmlKem,
+        Warna: warna,
+        Nama_Mandarin: mandarin,
+        Remark: remRaw === 'allowance' ? 'Allowance' : 'Bulk',
+        Harga_Satuan: harga
+      };
+    }).filter(function (x) { return x.Kode_Barang || x.Deskripsi; });
+  }
+
   function downloadPlSoloTemplate(fmt) {
+    const tdy = new Date().toISOString().slice(0, 10);
     const sample = [
-      { Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_PCE: 450, Jenis_Kemasan: 'BE', Jumlah_Kemasan: 9, Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500 },
-      { Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '24"', Qty_PCE: 120, Jenis_Kemasan: 'PK', Jumlah_Kemasan: 4, Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500 }
+      { No_Packinglist: 'PL-SOLO-2026-012', Tanggal_PL: tdy, Mata_Uang: 'IDR', Catatan: 'Pengiriman Pabrik Solo', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_PCE: 450, Jenis_Kemasan: 'BE', Jumlah_Kemasan: 9, Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500 },
+      { No_Packinglist: 'PL-SOLO-2026-012', Tanggal_PL: tdy, Mata_Uang: 'IDR', Catatan: 'Pengiriman Pabrik Solo', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '24"', Qty_PCE: 120, Jenis_Kemasan: 'PK', Jumlah_Kemasan: 4, Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500 }
     ];
     if (global.DocEngineUI && global.DocEngineUI.exportRowsToFile) {
       global.DocEngineUI.exportRowsToFile(sample, 'Template_Packinglist_Solo_WIP_Sewing', fmt || 'xlsx');
@@ -893,41 +974,372 @@
         const ws = wb.Sheets[wb.SheetNames[0]];
         const rows = global.XLSX.utils.sheet_to_json(ws, { defval: '' });
         if (!rows.length) { global.WMSApp.toast('File Excel/CSV kosong.', 'warning'); return; }
-        const pick = function (obj, keys) {
-          const objKeys = Object.keys(obj);
-          for (let i = 0; i < keys.length; i++) {
-            const target = keys[i].toLowerCase().replace(/[^a-z0-9]/g, '');
-            const found = objKeys.find(function (k) { return k.toLowerCase().replace(/[^a-z0-9]/g, '') === target; });
-            if (found !== undefined && obj[found] !== '') return obj[found];
-          }
-          return '';
-        };
-        const mapped = rows.map(function (r) {
-          return {
-            Kode_Barang: String(pick(r, ['Kode_Barang', 'Kode Barang', 'Kode'])).trim(),
-            Deskripsi: String(pick(r, ['Deskripsi', 'Komponen', 'Nama Komponen'])).trim(),
-            No_PO_Internal: String(pick(r, ['No_PO_Internal', 'PO Internal', 'PO'])).trim(),
-            Brand: String(pick(r, ['Brand', 'Merek'])).trim(),
-            Size: String(pick(r, ['Size', 'Ukuran'])).trim(),
-            Qty_Packinglist: Number(pick(r, ['Qty_PCE', 'Qty_Packinglist', 'QTY', 'Qty']) || 0),
-            Kemasan: String(pick(r, ['Jenis_Kemasan', 'Jenis Kemasan', 'Kemasan', 'Pack']) || 'BE').trim().toUpperCase() === 'PK' ? 'PK' : 'BE',
-            Jumlah_Kemasan: Number(pick(r, ['Jumlah_Kemasan', 'Jumlah Kemasan', 'Jml_Kemasan', 'Jml Kemasan', 'Total Kemasan']) || 0),
-            Warna: String(pick(r, ['Warna', 'Color'])).trim(),
-            Nama_Mandarin: String(pick(r, ['Nama_Mandarin', 'Nama Mandarin', 'Mandarin'])).trim(),
-            Remark: String(pick(r, ['Remark', 'Keterangan']) || 'Bulk').trim().toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk',
-            Harga_Satuan: Number(pick(r, ['Harga_Satuan', 'Harga', 'Price']) || 0)
-          };
-        }).filter(function (x) { return x.Kode_Barang || x.Deskripsi; });
+        const mapped = parsePlSoloWorkbookRows(rows);
         if (!mapped.length) { global.WMSApp.toast('Tidak ada baris valid terbaca dari file.', 'warning'); return; }
+        // Auto-isi header jika masih kosong di form modal
+        const first = mapped[0];
+        const noEl = document.getElementById('wipPlNo');
+        const tglEl = document.getElementById('wipPlTgl');
+        const poEl = document.getElementById('wipPlPo');
+        const currEl = document.getElementById('wipPlCurr');
+        const noteEl = document.getElementById('wipPlNote');
+        if (noEl && !noEl.readOnly && !noEl.value.trim() && first._noPl) noEl.value = first._noPl;
+        if (tglEl && first._tglPl) tglEl.value = first._tglPl;
+        if (poEl && !poEl.value.trim() && first.No_PO_Internal) poEl.value = first.No_PO_Internal;
+        if (currEl && first._curr) currEl.value = first._curr;
+        if (noteEl && !noteEl.value.trim() && first._catatan) noteEl.value = first._catatan;
         _plFormItems = mapped;
         renderPlFormRows();
-        global.WMSApp.toast(mapped.length + ' item komponen berhasil dimuat dari file.', 'success');
+        global.WMSApp.toast(mapped.length + ' item komponen berhasil dimuat dari Excel.', 'success');
       } catch (err) {
         global.WMSApp.toast('Gagal membaca file: ' + err.message, 'error');
       }
     };
     reader.readAsArrayBuffer(file);
     ev.target.value = '';
+  }
+
+  // --------------------------------------------------------------------------
+  // DEDICATED MENU: UPLOAD EXCEL PACKINGLIST SOLO (1 ATAU BANYAK PL SEKALIGUS)
+  // --------------------------------------------------------------------------
+  function openPlSoloUploadModal() {
+    _plUploadState = {
+      fileName: '',
+      rows: [],
+      hasPlCol: false,
+      fallbackHeader: {
+        No_Packinglist: '',
+        Tgl_Packinglist: new Date().toISOString().slice(0, 10),
+        No_PO_Internal: '',
+        Mata_Uang: 'IDR',
+        Catatan: ''
+      }
+    };
+    renderPlSoloUploadModal();
+  }
+
+  function buildPlUploadGroups() {
+    const st = _plUploadState;
+    if (!st || !st.rows.length) return [];
+    const existingPlSet = {};
+    (getWipState().plHeaders || []).forEach(function (h) {
+      existingPlSet[String(h.No_Packinglist || '').trim().toUpperCase()] = true;
+    });
+
+    const map = {};
+    const order = [];
+    const fb = st.fallbackHeader;
+    st.rows.forEach(function (r, idx) {
+      const noPl = (r._noPl || fb.No_Packinglist || '').trim();
+      const key = noPl ? noPl.toUpperCase() : '__NO_PL__';
+      if (!map[key]) {
+        map[key] = {
+          header: {
+            No_Packinglist: noPl,
+            Tgl_Packinglist: r._tglPl || fb.Tgl_Packinglist || new Date().toISOString().slice(0, 10),
+            No_PO_Internal: r.No_PO_Internal || fb.No_PO_Internal || '',
+            Mata_Uang: r._curr || fb.Mata_Uang || 'IDR',
+            Catatan: r._catatan || fb.Catatan || ''
+          },
+          items: [],
+          errors: [],
+          totalQty: 0,
+          totalKemasan: 0,
+          totalNilai: 0
+        };
+        order.push(key);
+      }
+      const g = map[key];
+      const itemPo = r.No_PO_Internal || fb.No_PO_Internal || '';
+      const itemBrand = r.Brand || findBrandByPo(itemPo);
+      const item = Object.assign({}, r, { No_PO_Internal: itemPo, Brand: itemBrand });
+      const rowErrs = [];
+      if (!item.Kode_Barang) rowErrs.push('Kode Barang kosong');
+      if (!item.Deskripsi) rowErrs.push('Deskripsi kosong');
+      if (!item.Size) rowErrs.push('Size kosong');
+      if (Number(item.Qty_Packinglist || 0) <= 0) rowErrs.push('QTY <= 0');
+      if (Number(item.Harga_Satuan || 0) <= 0) rowErrs.push('Harga <= 0');
+      item._rowNum = idx + 2;
+      item._errs = rowErrs;
+      if (rowErrs.length) g.errors.push('Baris ' + item._rowNum + ': ' + rowErrs.join(', '));
+      g.items.push(item);
+      g.totalQty += Number(item.Qty_Packinglist || 0);
+      g.totalKemasan += Number(item.Jumlah_Kemasan || 0);
+      g.totalNilai += Number(item.Qty_Packinglist || 0) * Number(item.Harga_Satuan || 0);
+    });
+
+    return order.map(function (k) {
+      const g = map[k];
+      if (!g.header.No_Packinglist) g.errors.unshift('Nomor Packinglist belum diisi.');
+      else if (existingPlSet[g.header.No_Packinglist.toUpperCase()]) g.errors.unshift('No. Packinglist "' + g.header.No_Packinglist + '" sudah terdaftar di sistem.');
+      return g;
+    });
+  }
+
+  function renderPlSoloUploadModal() {
+    const st = _plUploadState;
+    if (!st) return;
+    const groups = buildPlUploadGroups();
+    const totalItems = st.rows.length;
+    const totalQty = groups.reduce(function (a, g) { return a + g.totalQty; }, 0);
+    const totalKem = groups.reduce(function (a, g) { return a + g.totalKemasan; }, 0);
+    const totalNilai = groups.reduce(function (a, g) { return a + g.totalNilai; }, 0);
+    const validGroups = groups.filter(function (g) { return g.errors.length === 0; });
+    const invalidGroups = groups.filter(function (g) { return g.errors.length > 0; });
+
+    global.WMSApp.openModal(`
+      <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="font-bold text-sm flex items-center gap-2"><span class="material-symbols-outlined text-secondary-container text-[20px]">upload_file</span>Upload Excel Packinglist Solo (Input Cepat Massal)</h3>
+          <p class="text-[11px] text-slate-300">Mendukung 1 Packinglist atau banyak Packinglist sekaligus dalam 1 file Excel (.xlsx / .xls / .csv)</p>
+        </div>
+        <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <!-- Langkah 1 & 2: Unduh Template + Pilih File -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+          <div class="md:col-span-5 p-4 rounded-xl bg-slate-50 border border-border-table space-y-2.5">
+            <div class="text-xs font-extrabold text-on-surface flex items-center gap-1.5">
+              <span class="w-5 h-5 rounded-full bg-primary-container text-white text-[10px] flex items-center justify-center">1</span>
+              Unduh Template Excel PL Solo
+            </div>
+            <p class="text-[11px] text-on-surface-variant leading-relaxed">Sudah lengkap berisi kolom: <strong>No_Packinglist</strong>, Tanggal, Kode Barang, Deskripsi, PO Internal, Brand, <strong>Size</strong>, QTY (PCE), Jenis Kemasan (BE/PK), <strong>Jumlah Kemasan</strong>, Warna, Mandarin, Remark &amp; <strong>Harga Satuan</strong>.</p>
+            <div class="flex gap-2">
+              <button type="button" onclick="WMSViewsWip.downloadPlSoloTemplate('xlsx')" class="flex-1 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1"><span class="material-symbols-outlined text-[16px]">table_view</span>Template .xlsx</button>
+              <button type="button" onclick="WMSViewsWip.downloadPlSoloTemplate('csv')" class="h-9 px-3 rounded-lg border border-border-structural bg-white hover:bg-slate-100 font-bold text-xs">Template .csv</button>
+            </div>
+          </div>
+
+          <label class="md:col-span-7 p-4 rounded-xl border-2 border-dashed border-sky-400 bg-sky-50/50 hover:bg-sky-50 cursor-pointer flex flex-col items-center justify-center text-center gap-1.5 transition-colors">
+            <span class="material-symbols-outlined text-[32px] text-sky-700">cloud_upload</span>
+            <div class="text-xs font-extrabold text-on-surface">${st.fileName ? 'File terpilih: ' + esc(st.fileName) : '2. Klik untuk Pilih File Excel / CSV Packinglist Solo'}</div>
+            <div class="text-[11px] text-on-surface-variant">Format didukung: <strong>.xlsx</strong>, <strong>.xls</strong>, <strong>.csv</strong> • Klik lagi untuk ganti file</div>
+            <input type="file" accept=".xlsx,.xls,.csv" onchange="WMSViewsWip.handlePlSoloBulkFile(event)" class="hidden" />
+          </label>
+        </div>
+
+        ${totalItems > 0 ? `
+          ${!st.hasPlCol ? `
+            <div class="p-4 rounded-xl bg-amber-50 border border-amber-300 space-y-2.5">
+              <div class="text-xs font-extrabold text-amber-950">Kolom "No_Packinglist" tidak ada di Excel — Lengkapi Header Packinglist Solo di bawah:</div>
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label class="block text-[10px] font-bold mb-1">Nomor Packinglist Solo *</label>
+                  <input id="wipUpNoPl" value="${esc(st.fallbackHeader.No_Packinglist)}" oninput="WMSViewsWip.setPlUploadFallback('No_Packinglist',this.value)" placeholder="242/SUBCONT/EXIM/XII/2026" class="w-full h-9 rounded-lg border-amber-400 bg-white font-mono-data text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold mb-1">Tanggal Packinglist</label>
+                  <input type="date" value="${esc(st.fallbackHeader.Tgl_Packinglist)}" onchange="WMSViewsWip.setPlUploadFallback('Tgl_Packinglist',this.value)" class="w-full h-9 rounded-lg border-border-structural bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold mb-1">PO Internal (Opsional)</label>
+                  <input list="wipPoList" value="${esc(st.fallbackHeader.No_PO_Internal)}" onchange="WMSViewsWip.setPlUploadFallback('No_PO_Internal',this.value)" placeholder="QH-2610118" class="w-full h-9 rounded-lg border-border-structural bg-white font-mono-data text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold mb-1">Mata Uang</label>
+                  <select onchange="WMSViewsWip.setPlUploadFallback('Mata_Uang',this.value)" class="w-full h-9 py-0 pl-2 pr-6 rounded-lg border-border-structural bg-white font-mono-data text-xs">
+                    <option value="IDR" ${st.fallbackHeader.Mata_Uang === 'IDR' ? 'selected' : ''}>IDR (Rp)</option>
+                    <option value="USD" ${st.fallbackHeader.Mata_Uang === 'USD' ? 'selected' : ''}>USD ($)</option>
+                    <option value="RMB" ${st.fallbackHeader.Mata_Uang === 'RMB' ? 'selected' : ''}>RMB (¥)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- Ringkasan Dry-Run Preview -->
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+            <div class="p-2.5 rounded-lg bg-slate-50 border border-border-table"><div class="text-[10px] font-bold text-slate-500">JUMLAH PL</div><div class="font-mono-data text-base font-extrabold">${groups.length} PL</div></div>
+            <div class="p-2.5 rounded-lg bg-slate-50 border border-border-table"><div class="text-[10px] font-bold text-slate-500">TOTAL ITEM</div><div class="font-mono-data text-base font-extrabold">${num(totalItems)}</div></div>
+            <div class="p-2.5 rounded-lg bg-slate-50 border border-border-table"><div class="text-[10px] font-bold text-slate-500">TOTAL QTY</div><div class="font-mono-data text-base font-extrabold text-primary-container">${num(totalQty)} PCE</div></div>
+            <div class="p-2.5 rounded-lg bg-slate-50 border border-border-table"><div class="text-[10px] font-bold text-slate-500">TOTAL KEMASAN</div><div class="font-mono-data text-base font-extrabold text-indigo-700">${num(totalKem)}</div></div>
+            <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 col-span-2 sm:col-span-1"><div class="text-[10px] font-bold text-emerald-800">TOTAL NILAI</div><div class="font-mono-data text-sm font-extrabold text-emerald-700">${rp(totalNilai, (groups[0] && groups[0].header.Mata_Uang) || 'IDR')}</div></div>
+          </div>
+
+          ${invalidGroups.length ? `
+            <div class="p-3 rounded-xl bg-red-50 border border-red-300 text-xs text-red-900 space-y-1">
+              <div class="font-extrabold">⚠️ Ditemukan ${invalidGroups.length} Packinglist yang perlu diperbaiki sebelum disimpan:</div>
+              ${invalidGroups.map(function (g) {
+                return `<div class="text-[11px]">• <strong>${esc(g.header.No_Packinglist || '(Tanpa No. PL)')}</strong>: ${esc(g.errors.slice(0, 3).join(' | '))}${g.errors.length > 3 ? ' (+' + (g.errors.length - 3) + ' lainnya)' : ''}</div>`;
+              }).join('')}
+            </div>
+          ` : `
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-900 font-bold">
+              ✅ Seluruh ${validGroups.length} Packinglist (${num(totalItems)} item) lolos validasi dan siap langsung disimpan!
+            </div>
+          `}
+
+          <!-- Preview Tabel per Packinglist -->
+          <div class="space-y-3 max-h-[300px] overflow-y-auto">
+            ${groups.map(function (g) {
+              return `
+                <div class="border rounded-xl overflow-hidden ${g.errors.length ? 'border-red-300' : 'border-border-table'}">
+                  <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${g.errors.length ? 'bg-red-50 text-red-900' : 'bg-slate-100 text-on-surface'}">
+                    <div class="font-mono-data font-bold">PL: ${esc(g.header.No_Packinglist || '(Belum diisi)')} • Tgl: ${esc(g.header.Tgl_Packinglist)} • ${g.items.length} item</div>
+                    <div class="font-mono-data font-bold">${num(g.totalQty)} PCE • ${rp(g.totalNilai, g.header.Mata_Uang)}</div>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="wms-table w-full text-left text-[11px]">
+                      <thead>
+                        <tr>
+                          <th class="px-2 py-1.5">Baris</th>
+                          <th class="px-2 py-1.5">Kode</th>
+                          <th class="px-2 py-1.5">Deskripsi</th>
+                          <th class="px-2 py-1.5">PO / Brand</th>
+                          <th class="px-2 py-1.5">Size</th>
+                          <th class="px-2 py-1.5">Warna / Mandarin</th>
+                          <th class="px-2 py-1.5">Kemasan</th>
+                          <th class="px-2 py-1.5">Remark</th>
+                          <th class="px-2 py-1.5 text-right">QTY</th>
+                          <th class="px-2 py-1.5 text-right">Harga</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${g.items.map(function (it) {
+                          const bad = it._errs && it._errs.length;
+                          return `<tr class="${bad ? 'bg-red-50/80' : ''}">
+                            <td class="px-2 py-1.5 font-mono-data">${it._rowNum}${bad ? ' ⚠️' : ''}</td>
+                            <td class="px-2 py-1.5 font-mono-data font-bold">${esc(it.Kode_Barang || '-')}</td>
+                            <td class="px-2 py-1.5">${esc(it.Deskripsi || '-')}</td>
+                            <td class="px-2 py-1.5 font-mono-data">${esc(it.No_PO_Internal || '-')} / ${esc(it.Brand || '-')}</td>
+                            <td class="px-2 py-1.5 font-mono-data font-bold">${esc(it.Size || '⚠️')}</td>
+                            <td class="px-2 py-1.5">${esc(it.Warna || '-')}${it.Nama_Mandarin ? ' • ' + esc(it.Nama_Mandarin) : ''}</td>
+                            <td class="px-2 py-1.5">${kemasanPill(it.Kemasan, it.Jumlah_Kemasan)}</td>
+                            <td class="px-2 py-1.5">${remarkPill(it.Remark)}</td>
+                            <td class="px-2 py-1.5 font-mono-data text-right font-bold">${num(it.Qty_Packinglist)}</td>
+                            <td class="px-2 py-1.5 font-mono-data text-right font-bold ${Number(it.Harga_Satuan) <= 0 ? 'text-red-700' : 'text-emerald-700'}">${rp(it.Harga_Satuan, g.header.Mata_Uang)}</td>
+                          </tr>`;
+                        }).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="p-6 rounded-xl bg-slate-50 border border-border-table text-center text-xs text-slate-500">
+            Pilih file Excel/CSV terlebih dahulu untuk melihat pratinjau &amp; validasi otomatis sebelum disimpan.
+          </div>
+        `}
+
+        <div id="wipUpProgress" class="hidden p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs font-bold text-sky-900"></div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border-table">
+          <div>
+            ${groups.length === 1 ? `<button type="button" onclick="WMSViewsWip.moveUploadedToEditor()" class="h-10 px-3.5 rounded-lg border border-primary-container text-primary-container hover:bg-slate-50 font-bold text-xs">Buka di Form Edit Manual</button>` : ''}
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Tutup</button>
+            <button id="btnExecBulkPlSolo" type="button" onclick="WMSViewsWip.submitBulkPlSoloUpload()" ${validGroups.length && invalidGroups.length === 0 ? '' : 'disabled style="opacity:.45"'} class="h-10 px-5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px]">cloud_done</span>Simpan ${validGroups.length || ''} Packinglist ke Sistem
+            </button>
+          </div>
+        </div>
+      </div>
+    `, 'max-w-6xl');
+  }
+
+  function handlePlSoloBulkFile(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file || typeof global.XLSX === 'undefined') {
+      global.WMSApp.toast('Library Excel belum siap atau file kosong.', 'warning');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      try {
+        const wb = global.XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = global.XLSX.utils.sheet_to_json(ws, { defval: '' });
+        if (!rows.length) { global.WMSApp.toast('File Excel/CSV kosong.', 'warning'); return; }
+        const mapped = parsePlSoloWorkbookRows(rows);
+        if (!mapped.length) { global.WMSApp.toast('Tidak ada baris komponen valid ditemukan. Gunakan Template Excel agar nama kolom sesuai.', 'warning'); return; }
+        const hasPlCol = mapped.some(function (r) { return !!r._noPl; });
+        _plUploadState.fileName = file.name;
+        _plUploadState.rows = mapped;
+        _plUploadState.hasPlCol = hasPlCol;
+        if (mapped[0] && mapped[0].No_PO_Internal && !_plUploadState.fallbackHeader.No_PO_Internal) {
+          _plUploadState.fallbackHeader.No_PO_Internal = mapped[0].No_PO_Internal;
+        }
+        if (mapped[0] && mapped[0]._tglPl) _plUploadState.fallbackHeader.Tgl_Packinglist = mapped[0]._tglPl;
+        renderPlSoloUploadModal();
+        global.WMSApp.toast(mapped.length + ' baris berhasil dibaca dari ' + file.name, 'success');
+      } catch (err) {
+        global.WMSApp.toast('Gagal membaca file Excel: ' + err.message, 'error');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+    ev.target.value = '';
+  }
+
+  function setPlUploadFallback(k, v) {
+    if (!_plUploadState) return;
+    _plUploadState.fallbackHeader[k] = v;
+    renderPlSoloUploadModal();
+    if (k === 'No_Packinglist') {
+      const el = document.getElementById('wipUpNoPl');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+    }
+  }
+
+  function moveUploadedToEditor() {
+    const groups = buildPlUploadGroups();
+    if (!groups.length) return;
+    const g = groups[0];
+    openPlSoloFormModal(null);
+    const noEl = document.getElementById('wipPlNo');
+    const tglEl = document.getElementById('wipPlTgl');
+    const poEl = document.getElementById('wipPlPo');
+    const currEl = document.getElementById('wipPlCurr');
+    const noteEl = document.getElementById('wipPlNote');
+    if (noEl) noEl.value = g.header.No_Packinglist || '';
+    if (tglEl && g.header.Tgl_Packinglist) tglEl.value = g.header.Tgl_Packinglist;
+    if (poEl) poEl.value = g.header.No_PO_Internal || '';
+    if (currEl) currEl.value = g.header.Mata_Uang || 'IDR';
+    if (noteEl) noteEl.value = g.header.Catatan || '';
+    _plFormItems = g.items.map(function (it) {
+      return {
+        Kode_Barang: it.Kode_Barang, Deskripsi: it.Deskripsi, No_PO_Internal: it.No_PO_Internal,
+        Brand: it.Brand, Size: it.Size, Qty_Packinglist: it.Qty_Packinglist, Kemasan: it.Kemasan,
+        Jumlah_Kemasan: it.Jumlah_Kemasan, Warna: it.Warna, Nama_Mandarin: it.Nama_Mandarin,
+        Remark: it.Remark, Harga_Satuan: it.Harga_Satuan
+      };
+    });
+    renderPlFormRows();
+  }
+
+  async function submitBulkPlSoloUpload() {
+    const groups = buildPlUploadGroups();
+    if (!groups.length) return;
+    const invalid = groups.filter(function (g) { return g.errors.length > 0; });
+    if (invalid.length) {
+      global.WMSApp.toast('Masih ada data yang belum lengkap. Perbaiki dulu atau klik "Buka di Form Edit Manual".', 'warning');
+      return;
+    }
+    const btn = document.getElementById('btnExecBulkPlSolo');
+    const prog = document.getElementById('wipUpProgress');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+    if (prog) prog.classList.remove('hidden');
+
+    let okCount = 0;
+    const failed = [];
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      if (prog) prog.textContent = 'Menyimpan Packinglist ' + (i + 1) + '/' + groups.length + ': ' + g.header.No_Packinglist + ' (' + g.items.length + ' item)...';
+      const res = await global.WMSApi.call('wip.plSolo.save', { header: g.header, items: g.items });
+      if (res && res.success) okCount++;
+      else failed.push(g.header.No_Packinglist + ' (' + ((res && res.message) || 'Gagal') + ')');
+    }
+
+    if (failed.length) {
+      global.WMSApp.toast('Berhasil ' + okCount + ' PL, gagal ' + failed.length + ': ' + failed[0], 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Simpan Packinglist ke Sistem'; }
+    } else {
+      global.WMSApp.closeModal();
+      global.WMSApp.toast('Berhasil mengunggah & menyimpan ' + okCount + ' Packinglist Solo!', 'success');
+    }
+    await global.WMSApp.refreshData(false);
+    render();
   }
 
   function openValidatePlSolo(noPl) {
@@ -2258,6 +2670,11 @@
     submitPlSoloForm: submitPlSoloForm,
     downloadPlSoloTemplate: downloadPlSoloTemplate,
     handlePlSoloUpload: handlePlSoloUpload,
+    openPlSoloUploadModal: openPlSoloUploadModal,
+    handlePlSoloBulkFile: handlePlSoloBulkFile,
+    setPlUploadFallback: setPlUploadFallback,
+    moveUploadedToEditor: moveUploadedToEditor,
+    submitBulkPlSoloUpload: submitBulkPlSoloUpload,
     openValidatePlSolo: openValidatePlSolo,
     submitValidatePlSolo: submitValidatePlSolo,
     openPlSoloDetail: openPlSoloDetail,
