@@ -115,7 +115,7 @@
       return demoDispatch(action, data || {});
     }
 
-    const isRead = /^(health|boot|verifikasi|de\.verifikasi|dashboard\.|stok\.|master\.list|packinglist\.list|outbound\.list|retur\.list|mutasi\.list|sto\.list|users\.list|audit\.list|rahasia\.status|de\.list|struk\.list|struk\.semua|struk\.detail|printer\.get|auth\.me)/i.test(action);
+    const isRead = /^(health|boot|verifikasi|de\.verifikasi|dashboard\.|stok\.|master\.list|packinglist\.list|outbound\.list|retur\.list|mutasi\.list|sto\.list|wip\.list|users\.list|audit\.list|rahasia\.status|de\.list|struk\.list|struk\.semua|struk\.detail|printer\.get|auth\.me)/i.test(action);
     if (!isRead) {
       _writeEpoch++;
       return executeFetch(action, data, opts);
@@ -243,7 +243,9 @@
       { Kode_Lokator: 'G5-LT2', Nama_Zona: 'Gudang 5 (Foam & Busa)', Rak_Baris: 'Lantai 2 / Area Foam', Tipe_Lokator: 'Reguler', Kapasitas_Catatan: 'Foam Sheet & Sponge', Status: 'Aktif' },
       { Kode_Lokator: 'LOC-SCRAP', Nama_Zona: 'Zona Non-Standar', Rak_Baris: 'Area Scrap', Tipe_Lokator: 'Scrap', Kapasitas_Catatan: 'Khusus Limbah / Scrap', Status: 'Aktif' },
       { Kode_Lokator: 'LOC-REJECT', Nama_Zona: 'Zona Non-Standar', Rak_Baris: 'Area Reject', Tipe_Lokator: 'Reject', Kapasitas_Catatan: 'Khusus Cacat / Klaim QC', Status: 'Aktif' },
-      { Kode_Lokator: 'LOC-ALLOWANCE', Nama_Zona: 'Zona Non-Standar', Rak_Baris: 'Area Allowance', Tipe_Lokator: 'Allowance', Kapasitas_Catatan: 'Khusus Cadangan Allowance', Status: 'Aktif' }
+      { Kode_Lokator: 'LOC-ALLOWANCE', Nama_Zona: 'Zona Non-Standar', Rak_Baris: 'Area Allowance', Tipe_Lokator: 'Allowance', Kapasitas_Catatan: 'Khusus Cadangan Allowance', Status: 'Aktif' },
+      { Kode_Lokator: 'WIP-SEW', Nama_Zona: 'Gudang WIP Sewing', Rak_Baris: 'Area WIP Sewing (Baik)', Tipe_Lokator: 'WIP_Sewing', Kapasitas_Catatan: 'Lokator utama penyimpanan komponen WIP Sewing', Status: 'Aktif' },
+      { Kode_Lokator: 'WIP-SEW-RJ', Nama_Zona: 'Gudang WIP Sewing', Rak_Baris: 'Area WIP Sewing (Rijek)', Tipe_Lokator: 'WIP_Sewing_Reject', Kapasitas_Catatan: 'Lokator khusus retur rijek WIP Sewing', Status: 'Aktif' }
     ];
 
     const supplier = [
@@ -511,11 +513,53 @@
       packinglist: { headers: plHeaders, details: plDetails },
       transaksi: { masuk: txMasuk, keluar: txKeluar, retur: txRetur, mutasi: txMutasi },
       sto: { headers: stoHeaders, details: stoDetails },
+      wip: seedWipDemoData(today, daysAgoIso),
       users: demoUsers,
       audit: [{ Log_ID: 'LOG-DEMO-01', Timestamp: new Date().toISOString(), User: 'SYSTEM', Aksi: 'INIT_TRAINING_DEMO', Target_Sheet: 'SIMULASI', Jumlah_Baris: stok.length, Ringkasan: 'Mode Latihan aktif dengan ' + stok.length + ' lot stok acak. Aman — tidak mengubah Google Sheets live.' }],
       struk: { templates: strukTemplates, printer: { lebar: 58, metode: 'dialog', rangkap: 1, potong: true, beep: false, hemat: false } },
       docEngine: { templates: deTemplates, pejabat: [{ id: 'PJB-01', nama: 'Budi Santoso', jabatan: 'Manager Gudang', nip: 'MGR-001', aktif: 'Aktif' }], dokumenTerbaru: [] }
     };
+  }
+
+  function seedWipDemoData(today, daysAgoIso) {
+    const tdy = today || new Date().toISOString().slice(0, 10);
+    const ago = daysAgoIso || function (d) { return new Date(Date.now() - d * 86400000).toISOString(); };
+    const wipStok = [
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Saldo: 640, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Mata_Uang: 'IDR', No_Packinglist: 'PL-SOLO-2026-008', Sumber_Terakhir: 'Pabrik Solo', Updated_At: ago(0) },
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-002', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BB-002', Deskripsi: 'Body Bawah', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Saldo: 520, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '下箱体', Remark: 'Bulk', Harga_Satuan: 0, Mata_Uang: 'IDR', No_Packinglist: 'WIP-IN-DEMO-01', Sumber_Terakhir: 'Sewing Line 1', Updated_At: ago(1) },
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-003', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Qty_Saldo: 410, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Harga_Satuan: 12000, Mata_Uang: 'IDR', No_Packinglist: 'PL-SOLO-2026-008', Sumber_Terakhir: 'Pabrik Solo', Updated_At: ago(1) },
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-004', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BA-004', Deskripsi: 'Body Atas', No_PO_Internal: 'PO-INT-2026-091', Brand: 'VELOCITA', Qty_Saldo: 85, Satuan: 'PCE', Kemasan: 'PK', Warna: 'ROSE PINK', Nama_Mandarin: '上箱体', Remark: 'Allowance', Harga_Satuan: 0, Mata_Uang: 'IDR', No_Packinglist: 'WIP-IN-DEMO-02', Sumber_Terakhir: 'Sewing Line 2', Updated_At: ago(2) },
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-005', Kode_Lokator: 'WIP-SEW-RJ', Kondisi: 'Rijek', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Saldo: 14, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Mata_Uang: 'IDR', No_Packinglist: 'WIP-RET-DEMO-01', Sumber_Terakhir: 'Retur Perakitan 1 (Rijek)', Updated_At: ago(1) }
+    ];
+
+    const plHeaders = [
+      { No_Packinglist: 'PL-SOLO-2026-011', Tgl_Packinglist: tdy, Tgl_Estimasi: tdy, Asal_Pabrik: 'Pabrik Solo', No_PO_Internal: 'QH-2610118', Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 2, Total_Qty: 750, Total_Nilai: 12075000, Status_Bongkar: 'Menunggu Bongkar', Catatan: 'Pengiriman truk Solo batch pagi', Created_By: 'Rudi Hartono (Admin Demo)', Created_At: ago(0) },
+      { No_Packinglist: 'PL-SOLO-2026-008', Tgl_Packinglist: ago(2).slice(0, 10), Tgl_Estimasi: ago(1).slice(0, 10), Asal_Pabrik: 'Pabrik Solo', No_PO_Internal: 'QH-2610118', Mata_Uang: 'IDR', Kurs_IDR: 1, Total_Item: 2, Total_Qty: 810, Total_Nilai: 12320000, Status_Bongkar: 'Selesai', Catatan: 'Sudah masuk & bersatu di WIP-SEW', Created_By: 'Rudi Hartono (Admin Demo)', Created_At: ago(2) }
+    ];
+
+    const plDetails = [
+      { PL_Detail_ID: 'PL-SOLO-011-WD001', No_Packinglist: 'PL-SOLO-2026-011', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Packinglist: 450, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Subtotal_Harga: 8325000, Qty_Aktual_Bongkar: 0, Selisih: -450, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-SOLO-011-WD002', No_Packinglist: 'PL-SOLO-2026-011', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Packinglist: 300, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500, Subtotal_Harga: 3750000, Qty_Aktual_Bongkar: 0, Selisih: -300, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-SOLO-008-WD001', No_Packinglist: 'PL-SOLO-2026-008', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Packinglist: 400, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Subtotal_Harga: 7400000, Qty_Aktual_Bongkar: 400, Selisih: 0, Status_Item: 'Selesai' },
+      { PL_Detail_ID: 'PL-SOLO-008-WD002', No_Packinglist: 'PL-SOLO-2026-008', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Qty_Packinglist: 410, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Harga_Satuan: 12000, Subtotal_Harga: 4920000, Qty_Aktual_Bongkar: 410, Selisih: 0, Status_Item: 'Selesai' }
+    ];
+
+    const masuk = [
+      { No_Terima: 'WIP-IN-DEMO-01', Tanggal_Masuk: ago(1), Sumber_Masuk: 'Sewing Line 1', No_Packinglist: '-', PL_Detail_ID: '', Nama_Pengirim: 'Andi (Leader Sew 1)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-002', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BB-002', Deskripsi: 'Body Bawah', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Masuk: 520, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '下箱体', Remark: 'Bulk', Harga_Satuan: 0, Catatan: 'Setoran hasil jahit shift 1' },
+      { No_Terima: 'WIP-IN-DEMO-02', Tanggal_Masuk: ago(2), Sumber_Masuk: 'Sewing Line 2', No_Packinglist: '-', PL_Detail_ID: '', Nama_Pengirim: 'Sari (Leader Sew 2)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-004', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BA-004', Deskripsi: 'Body Atas', No_PO_Internal: 'PO-INT-2026-091', Brand: 'VELOCITA', Qty_Masuk: 85, Satuan: 'PCE', Kemasan: 'PK', Warna: 'ROSE PINK', Nama_Mandarin: '上箱体', Remark: 'Allowance', Harga_Satuan: 0, Catatan: 'Allowance cadangan warna pink' },
+      { No_Terima: 'WIP-SOLO-DEMO-01', Tanggal_Masuk: ago(1), Sumber_Masuk: 'Pabrik Solo', No_Packinglist: 'PL-SOLO-2026-008', PL_Detail_ID: 'PL-SOLO-008-WD001', Nama_Pengirim: 'Yuli (Pabrik Solo)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Masuk: 400, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Catatan: 'Validasi bongkar PL Solo' }
+    ];
+
+    const keluar = [
+      { No_Slip_Keluar: 'WIP-OUT-DEMO-01', Tanggal_Keluar: ago(1), Tujuan_Perakitan: 'Perakitan 1', Nama_Peminta: 'Ibraim (Perakitan 1)', Nama_Penyiap: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator_Asal: 'WIP-SEW', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Keluar: 150, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Catatan: 'Supply Perakitan 1 shift pagi' },
+      { No_Slip_Keluar: 'WIP-OUT-DEMO-02', Tanggal_Keluar: ago(0), Tujuan_Perakitan: 'Perakitan 3', Nama_Peminta: 'Bambang (Perakitan 3)', Nama_Penyiap: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-003', Kode_Lokator_Asal: 'WIP-SEW', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Qty_Keluar: 90, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Catatan: 'Batch siang' }
+    ];
+
+    const retur = [
+      { No_Retur: 'WIP-RET-DEMO-01', Tanggal_Retur: ago(1), Arah_Retur: 'Perakitan_Ke_WIP', Unit_Terkait: 'Perakitan 1', Nama_Pengirim: 'Ibraim (Perakitan 1)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', Kondisi_Barang: 'Rijek', ID_WIP_Stok: 'WIP-LOT-DEMO-005', Kode_Lokator: 'WIP-SEW-RJ', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Retur: 14, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Alasan_Retur: 'Jahitan sudut lepas perlu repair' }
+    ];
+
+    return { stok: wipStok, plHeaders: plHeaders, plDetails: plDetails, masuk: masuk, keluar: keluar, retur: retur };
   }
 
   function resetDemoDb() {
@@ -528,7 +572,26 @@
   function loadDemoDb() {
     try {
       const raw = localStorage.getItem(STORAGE_DEMO);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        let dirty = false;
+        if (!parsed.wip) {
+          parsed.wip = seedWipDemoData();
+          dirty = true;
+        }
+        if (parsed.masters && Array.isArray(parsed.masters.lokator)) {
+          if (!parsed.masters.lokator.some(function (l) { return l.Kode_Lokator === 'WIP-SEW'; })) {
+            parsed.masters.lokator.push({ Kode_Lokator: 'WIP-SEW', Nama_Zona: 'Gudang WIP Sewing', Rak_Baris: 'Area WIP Sewing (Baik)', Tipe_Lokator: 'WIP_Sewing', Kapasitas_Catatan: 'Lokator utama penyimpanan komponen WIP Sewing', Status: 'Aktif' });
+            dirty = true;
+          }
+          if (!parsed.masters.lokator.some(function (l) { return l.Kode_Lokator === 'WIP-SEW-RJ'; })) {
+            parsed.masters.lokator.push({ Kode_Lokator: 'WIP-SEW-RJ', Nama_Zona: 'Gudang WIP Sewing', Rak_Baris: 'Area WIP Sewing (Rijek)', Tipe_Lokator: 'WIP_Sewing_Reject', Kapasitas_Catatan: 'Lokator khusus retur rijek WIP Sewing', Status: 'Aktif' });
+            dirty = true;
+          }
+        }
+        if (dirty) saveDemoDb(parsed);
+        return parsed;
+      }
     } catch (e) {}
     const db = seedDemoDb();
     saveDemoDb(db);
@@ -642,6 +705,7 @@
           packinglist: db.packinglist,
           transaksi: db.transaksi,
           sto: db.sto,
+          wip: db.wip,
           struk: db.struk,
           docEngine: db.docEngine
         }
@@ -1147,6 +1211,298 @@
         },
         message: 'Simulasi migrasi selesai (hubungkan GAS_URL untuk membaca Spreadsheet lama nyata).'
       };
+    }
+
+    // ---- DEMO HANDLERS MODUL WIP SEWING ----
+    if (/^wip\./.test(action)) {
+      db.wip = db.wip || seedWipDemoData();
+      const wKey = function (lok, kond, po, br, kd, dk, wrn, km, rm) {
+        return [lok, kond || 'Baik', po, br, kd, dk, wrn, (String(km || 'BE').toUpperCase() === 'PK' ? 'PK' : 'BE'), (String(rm || 'Bulk').toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk')]
+          .map(function (x) { return String(x || '').trim().toUpperCase(); }).join('|');
+      };
+
+      if (action === 'wip.list') return { success: true, data: db.wip };
+
+      if (action === 'wip.plSolo.save') {
+        const h = data.header || {};
+        const items = data.items || [];
+        const noPl = String(h.No_Packinglist || '').trim();
+        if (!noPl) return { success: false, message: 'Nomor Packinglist Solo wajib diisi.' };
+        if (!items.length) return { success: false, message: 'Minimal 1 item komponen.' };
+        if (db.wip.plHeaders.some(function (x) { return String(x.No_Packinglist).toUpperCase() === noPl.toUpperCase(); })) {
+          return { success: false, message: 'Nomor Packinglist Solo "' + noPl + '" sudah terdaftar.' };
+        }
+        let totalQty = 0, totalNilai = 0;
+        const dets = [];
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          const q = Number(it.Qty_Packinglist || 0), p = Number(it.Harga_Satuan || 0);
+          if (q <= 0) return { success: false, message: 'Baris #' + (i + 1) + ': QTY (PCE) harus > 0.' };
+          if (p <= 0) return { success: false, message: 'Baris #' + (i + 1) + ': Harga Satuan wajib > 0 khusus Packinglist Solo.' };
+          totalQty += q; totalNilai += q * p;
+          dets.push({
+            PL_Detail_ID: noPl + '-WD' + String(i + 1).padStart(3, '0'),
+            No_Packinglist: noPl,
+            Kode_Barang: String(it.Kode_Barang || '').trim(),
+            Deskripsi: String(it.Deskripsi || '').trim(),
+            No_PO_Internal: String(it.No_PO_Internal || h.No_PO_Internal || '').trim(),
+            Brand: String(it.Brand || '').trim(),
+            Qty_Packinglist: q,
+            Satuan: 'PCE',
+            Kemasan: String(it.Kemasan || 'BE').toUpperCase() === 'PK' ? 'PK' : 'BE',
+            Warna: String(it.Warna || '').trim(),
+            Nama_Mandarin: String(it.Nama_Mandarin || '').trim(),
+            Remark: String(it.Remark || 'Bulk').toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk',
+            Harga_Satuan: p,
+            Subtotal_Harga: q * p,
+            Qty_Aktual_Bongkar: 0,
+            Selisih: -q,
+            Status_Item: 'Menunggu Bongkar'
+          });
+        }
+        const hdr = {
+          No_Packinglist: noPl,
+          Tgl_Packinglist: h.Tgl_Packinglist || new Date().toISOString().slice(0, 10),
+          Tgl_Estimasi: h.Tgl_Estimasi || '',
+          Asal_Pabrik: 'Pabrik Solo',
+          No_PO_Internal: String(h.No_PO_Internal || '').trim(),
+          Mata_Uang: String(h.Mata_Uang || 'IDR').toUpperCase(),
+          Kurs_IDR: Number(h.Kurs_IDR || 1),
+          Total_Item: dets.length,
+          Total_Qty: totalQty,
+          Total_Nilai: totalNilai,
+          Status_Bongkar: 'Menunggu Bongkar',
+          Catatan: String(h.Catatan || '').trim(),
+          Created_By: user.nama,
+          Created_At: new Date().toISOString()
+        };
+        db.wip.plHeaders.unshift(hdr);
+        db.wip.plDetails = db.wip.plDetails.concat(dets);
+        saveDemoDb(db);
+        return { success: true, data: { header: hdr, details: dets }, message: 'Packinglist Solo ' + noPl + ' tersimpan!' };
+      }
+
+      if (action === 'wip.plSolo.update') {
+        if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit Packinglist Solo.' };
+        const h = data.header || {};
+        const hdr = db.wip.plHeaders.find(function (x) { return x.No_Packinglist === h.No_Packinglist; });
+        if (!hdr) return { success: false, message: 'Packinglist Solo tidak ditemukan.' };
+        const items = data.items || [];
+        let totalQty = 0, totalNilai = 0;
+        const kept = {};
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          const q = Number(it.Qty_Packinglist || 0), p = Number(it.Harga_Satuan || 0);
+          if (q <= 0 || p <= 0) return { success: false, message: 'QTY dan Harga Satuan wajib > 0.' };
+          totalQty += q; totalNilai += q * p;
+          const ex = it.PL_Detail_ID ? db.wip.plDetails.find(function (d) { return d.PL_Detail_ID === it.PL_Detail_ID; }) : null;
+          if (ex) {
+            kept[ex.PL_Detail_ID] = true;
+            Object.assign(ex, it, { Satuan: 'PCE', Subtotal_Harga: q * p, Selisih: Number(ex.Qty_Aktual_Bongkar || 0) - q });
+          } else {
+            const nid = h.No_Packinglist + '-WD' + String(Date.now()).slice(-4) + i;
+            kept[nid] = true;
+            db.wip.plDetails.push(Object.assign({}, it, {
+              PL_Detail_ID: nid, No_Packinglist: h.No_Packinglist, Satuan: 'PCE', Subtotal_Harga: q * p,
+              Qty_Aktual_Bongkar: 0, Selisih: -q, Status_Item: 'Menunggu Bongkar'
+            }));
+          }
+        }
+        db.wip.plDetails = db.wip.plDetails.filter(function (d) { return d.No_Packinglist !== h.No_Packinglist || kept[d.PL_Detail_ID]; });
+        Object.assign(hdr, h, { Total_Item: items.length, Total_Qty: totalQty, Total_Nilai: totalNilai });
+        saveDemoDb(db);
+        return { success: true, data: hdr, message: 'Packinglist Solo ' + h.No_Packinglist + ' diperbarui.' };
+      }
+
+      if (action === 'wip.plSolo.validate') {
+        const noPl = data.No_Packinglist;
+        const hdr = db.wip.plHeaders.find(function (x) { return x.No_Packinglist === noPl; });
+        if (!hdr) return { success: false, message: 'Packinglist Solo tidak ditemukan.' };
+        const noTerima = rndId('WIP-SOLO');
+        const nowIso = new Date().toISOString();
+        const pengirim = data.Nama_Pengirim || 'Pabrik Solo';
+        const penerima = data.Nama_Penerima || user.nama;
+        const lots = [];
+        (data.lines || []).forEach(function (ln) {
+          const d = db.wip.plDetails.find(function (x) { return x.PL_Detail_ID === ln.PL_Detail_ID; });
+          const qAdd = Number(ln.Qty_Aktual_Input || 0);
+          if (!d || qAdd <= 0) return;
+          const lok = ln.Kode_Lokator_Tujuan || 'WIP-SEW';
+          d.Qty_Aktual_Bongkar = Number(d.Qty_Aktual_Bongkar || 0) + qAdd;
+          d.Selisih = d.Qty_Aktual_Bongkar - Number(d.Qty_Packinglist || 0);
+          d.Status_Item = d.Qty_Aktual_Bongkar >= Number(d.Qty_Packinglist || 0) ? 'Selesai' : 'Parsial';
+
+          const ck = wKey(lok, 'Baik', d.No_PO_Internal, d.Brand, d.Kode_Barang, d.Deskripsi, d.Warna, d.Kemasan, d.Remark);
+          let lot = db.wip.stok.find(function (s) {
+            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Warna, s.Kemasan, s.Remark) === ck;
+          });
+          if (lot) {
+            lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + qAdd;
+            lot.No_Packinglist = noPl;
+            if (Number(d.Harga_Satuan || 0) > 0) lot.Harga_Satuan = Number(d.Harga_Satuan);
+            lot.Sumber_Terakhir = 'Pabrik Solo';
+            lot.Updated_At = nowIso;
+          } else {
+            lot = {
+              ID_WIP_Stok: rndId('WIP-LOT'), Kode_Lokator: lok, Kondisi: 'Baik', Kode_Barang: d.Kode_Barang,
+              Deskripsi: d.Deskripsi, No_PO_Internal: d.No_PO_Internal, Brand: d.Brand, Qty_Saldo: qAdd,
+              Satuan: 'PCE', Kemasan: d.Kemasan || 'BE', Warna: d.Warna, Nama_Mandarin: d.Nama_Mandarin || '',
+              Remark: d.Remark || 'Bulk', Harga_Satuan: Number(d.Harga_Satuan || 0), Mata_Uang: hdr.Mata_Uang || 'IDR',
+              No_Packinglist: noPl, Sumber_Terakhir: 'Pabrik Solo', Updated_At: nowIso
+            };
+            db.wip.stok.unshift(lot);
+          }
+          lots.push(lot);
+          db.wip.masuk.unshift({
+            No_Terima: noTerima, Tanggal_Masuk: nowIso, Sumber_Masuk: 'Pabrik Solo', No_Packinglist: noPl,
+            PL_Detail_ID: d.PL_Detail_ID, Nama_Pengirim: pengirim, Nama_Penerima: penerima, ID_WIP_Stok: lot.ID_WIP_Stok,
+            Kode_Lokator_Tujuan: lok, Kode_Barang: d.Kode_Barang, Deskripsi: d.Deskripsi, No_PO_Internal: d.No_PO_Internal,
+            Brand: d.Brand, Qty_Masuk: qAdd, Satuan: 'PCE', Kemasan: d.Kemasan || 'BE', Warna: d.Warna,
+            Nama_Mandarin: d.Nama_Mandarin || '', Remark: d.Remark || 'Bulk', Harga_Satuan: Number(d.Harga_Satuan || 0), Catatan: ln.Catatan || ''
+          });
+        });
+        const detsPl = db.wip.plDetails.filter(function (x) { return x.No_Packinglist === noPl; });
+        hdr.Status_Bongkar = data.forceComplete || detsPl.every(function (x) { return Number(x.Qty_Aktual_Bongkar) >= Number(x.Qty_Packinglist); }) ? 'Selesai' : 'Parsial';
+        saveDemoDb(db);
+        return { success: true, data: { No_Terima: noTerima, No_Packinglist: noPl, Status_Bongkar: hdr.Status_Bongkar, lots: lots }, message: 'Packinglist Solo divalidasi & stok telah bersatu di Gudang WIP Sewing!' };
+      }
+
+      if (action === 'wip.masuk.create') {
+        const sumber = String(data.Sumber_Masuk || '').trim();
+        const pengirim = String(data.Nama_Pengirim || '').trim();
+        const penerima = String(data.Nama_Penerima || user.nama || '').trim();
+        const lok = String(data.Kode_Lokator_Tujuan || 'WIP-SEW').trim();
+        const items = data.items || [];
+        if (!pengirim || !penerima || !items.length) return { success: false, message: 'Pengirim, penerima, dan minimal 1 item wajib diisi.' };
+        const noTerima = rndId('WIP-IN');
+        const nowIso = new Date().toISOString();
+        const created = [];
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          const q = Number(it.Qty_Masuk || 0);
+          if (!it.Kode_Barang || !it.Deskripsi || q <= 0) return { success: false, message: 'Baris #' + (i + 1) + ': Kode, Deskripsi & Qty (>0) wajib diisi.' };
+          const itemLok = it.Kode_Lokator_Tujuan || lok;
+          const ck = wKey(itemLok, 'Baik', it.No_PO_Internal, it.Brand, it.Kode_Barang, it.Deskripsi, it.Warna, it.Kemasan, it.Remark);
+          let lot = db.wip.stok.find(function (s) {
+            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Warna, s.Kemasan, s.Remark) === ck;
+          });
+          if (lot) {
+            lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + q;
+            lot.Sumber_Terakhir = sumber;
+            lot.Updated_At = nowIso;
+          } else {
+            lot = {
+              ID_WIP_Stok: rndId('WIP-LOT'), Kode_Lokator: itemLok, Kondisi: 'Baik', Kode_Barang: it.Kode_Barang,
+              Deskripsi: it.Deskripsi, No_PO_Internal: it.No_PO_Internal || '', Brand: it.Brand || '', Qty_Saldo: q,
+              Satuan: 'PCE', Kemasan: it.Kemasan === 'PK' ? 'PK' : 'BE', Warna: it.Warna || '', Nama_Mandarin: it.Nama_Mandarin || '',
+              Remark: String(it.Remark || 'Bulk').toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk',
+              Harga_Satuan: 0, Mata_Uang: 'IDR', No_Packinglist: noTerima, Sumber_Terakhir: sumber, Updated_At: nowIso
+            };
+            db.wip.stok.unshift(lot);
+          }
+          const row = {
+            No_Terima: noTerima, Tanggal_Masuk: nowIso, Sumber_Masuk: sumber, No_Packinglist: '-', PL_Detail_ID: '',
+            Nama_Pengirim: pengirim, Nama_Penerima: penerima, ID_WIP_Stok: lot.ID_WIP_Stok, Kode_Lokator_Tujuan: itemLok,
+            Kode_Barang: it.Kode_Barang, Deskripsi: it.Deskripsi, No_PO_Internal: it.No_PO_Internal || '', Brand: it.Brand || '',
+            Qty_Masuk: q, Satuan: 'PCE', Kemasan: lot.Kemasan, Warna: it.Warna || '', Nama_Mandarin: it.Nama_Mandarin || '',
+            Remark: lot.Remark, Harga_Satuan: 0, Catatan: it.Catatan || data.Catatan || ''
+          };
+          db.wip.masuk.unshift(row);
+          created.push(row);
+        }
+        saveDemoDb(db);
+        return { success: true, data: { No_Terima: noTerima, Tanggal_Masuk: nowIso, Sumber_Masuk: sumber, Nama_Pengirim: pengirim, Nama_Penerima: penerima, Kode_Lokator_Tujuan: lok, items: created }, message: 'Tanda Terima ' + noTerima + ' berhasil disimpan!' };
+      }
+
+      if (action === 'wip.keluar.create') {
+        const noSlip = rndId('WIP-OUT');
+        const nowIso = new Date().toISOString();
+        const outItems = [];
+        for (let i = 0; i < (data.items || []).length; i++) {
+          const it = data.items[i];
+          const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === it.ID_WIP_Stok; });
+          if (!lot) return { success: false, message: 'Lot WIP tidak ditemukan.' };
+          const q = Number(it.Qty_Keluar || 0);
+          if (q <= 0 || q > Number(lot.Qty_Saldo)) return { success: false, message: 'Qty keluar melebihi saldo ' + lot.Kode_Barang };
+          lot.Qty_Saldo = Number(lot.Qty_Saldo) - q;
+          lot.Updated_At = nowIso;
+          const row = {
+            No_Slip_Keluar: noSlip, Tanggal_Keluar: nowIso, Tujuan_Perakitan: data.Tujuan_Perakitan,
+            Nama_Peminta: data.Nama_Peminta, Nama_Penyiap: data.Nama_Penyiap, ID_WIP_Stok: lot.ID_WIP_Stok,
+            Kode_Lokator_Asal: lot.Kode_Lokator, Kode_Barang: lot.Kode_Barang, Deskripsi: lot.Deskripsi,
+            No_PO_Internal: lot.No_PO_Internal, Brand: lot.Brand, Qty_Keluar: q, Satuan: 'PCE',
+            Kemasan: lot.Kemasan || 'BE', Warna: lot.Warna, Nama_Mandarin: lot.Nama_Mandarin || '',
+            Remark: lot.Remark || 'Bulk', Catatan: it.Catatan || data.Catatan || ''
+          };
+          db.wip.keluar.unshift(row);
+          outItems.push(row);
+        }
+        saveDemoDb(db);
+        return { success: true, data: { No_Slip_Keluar: noSlip, Tanggal_Keluar: nowIso, Tujuan_Perakitan: data.Tujuan_Perakitan, Nama_Peminta: data.Nama_Peminta, Nama_Penyiap: data.Nama_Penyiap, items: outItems }, message: 'Pengeluaran WIP ke ' + data.Tujuan_Perakitan + ' tersimpan (' + noSlip + ')' };
+      }
+
+      if (action === 'wip.keluar.cancel') {
+        if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat membatalkan transaksi keluar WIP.' };
+        const idx = db.wip.keluar.findIndex(function (r) { return r.No_Slip_Keluar === data.No_Slip_Keluar && r.ID_WIP_Stok === data.ID_WIP_Stok; });
+        if (idx === -1) return { success: false, message: 'Transaksi keluar WIP tidak ditemukan.' };
+        const row = db.wip.keluar[idx];
+        const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === row.ID_WIP_Stok; });
+        if (lot) lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + Number(row.Qty_Keluar || 0);
+        db.wip.keluar.splice(idx, 1);
+        saveDemoDb(db);
+        return { success: true, data: { No_Slip_Keluar: data.No_Slip_Keluar, restoredQty: row.Qty_Keluar }, message: 'Transaksi keluar WIP dibatalkan & saldo dikembalikan.' };
+      }
+
+      if (action === 'wip.retur.create') {
+        const noRet = rndId('WIP-RET');
+        const nowIso = new Date().toISOString();
+        const q = Number(data.Qty_Retur || 0);
+        if (q <= 0) return { success: false, message: 'Qty retur harus > 0.' };
+        if (data.Arah_Retur === 'Perakitan_Ke_WIP') {
+          const kondisi = String(data.Kondisi_Barang || 'Baik').toLowerCase() === 'rijek' ? 'Rijek' : 'Baik';
+          const lok = data.Kode_Lokator || (kondisi === 'Rijek' ? 'WIP-SEW-RJ' : 'WIP-SEW');
+          const ck = wKey(lok, kondisi, data.No_PO_Internal, data.Brand, data.Kode_Barang, data.Deskripsi, data.Warna, data.Kemasan, data.Remark);
+          let lot = db.wip.stok.find(function (s) {
+            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Warna, s.Kemasan, s.Remark) === ck;
+          });
+          if (lot) {
+            lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + q;
+            lot.Sumber_Terakhir = 'Retur ' + data.Unit_Terkait + ' (' + kondisi + ')';
+            lot.Updated_At = nowIso;
+          } else {
+            lot = {
+              ID_WIP_Stok: rndId('WIP-LOT'), Kode_Lokator: lok, Kondisi: kondisi, Kode_Barang: data.Kode_Barang,
+              Deskripsi: data.Deskripsi, No_PO_Internal: data.No_PO_Internal || '', Brand: data.Brand || '',
+              Qty_Saldo: q, Satuan: 'PCE', Kemasan: data.Kemasan === 'PK' ? 'PK' : 'BE', Warna: data.Warna || '',
+              Nama_Mandarin: data.Nama_Mandarin || '', Remark: data.Remark === 'Allowance' ? 'Allowance' : 'Bulk',
+              Harga_Satuan: Number(data.Harga_Satuan || 0), Mata_Uang: 'IDR', No_Packinglist: noRet,
+              Sumber_Terakhir: 'Retur ' + data.Unit_Terkait + ' (' + kondisi + ')', Updated_At: nowIso
+            };
+            db.wip.stok.unshift(lot);
+          }
+          const row = Object.assign({ No_Retur: noRet, Tanggal_Retur: nowIso, ID_WIP_Stok: lot.ID_WIP_Stok, Kode_Lokator: lok, Kondisi_Barang: kondisi, Satuan: 'PCE' }, data);
+          db.wip.retur.unshift(row);
+          saveDemoDb(db);
+          return { success: true, data: row, message: 'Retur dari ' + data.Unit_Terkait + ' (' + kondisi + ') berhasil dicatat (' + noRet + ')' };
+        } else {
+          const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === data.ID_WIP_Stok; });
+          if (!lot) return { success: false, message: 'Lot Gudang WIP tidak ditemukan.' };
+          if (q > Number(lot.Qty_Saldo)) return { success: false, message: 'Qty retur melebihi saldo lot WIP.' };
+          lot.Qty_Saldo = Number(lot.Qty_Saldo) - q;
+          lot.Updated_At = nowIso;
+          const row = {
+            No_Retur: noRet, Tanggal_Retur: nowIso, Arah_Retur: 'WIP_Ke_Sewing', Unit_Terkait: data.Unit_Terkait,
+            Nama_Pengirim: data.Nama_Pengirim, Nama_Penerima: data.Nama_Penerima, Kondisi_Barang: data.Kondisi_Barang || lot.Kondisi,
+            ID_WIP_Stok: lot.ID_WIP_Stok, Kode_Lokator: lot.Kode_Lokator, Kode_Barang: lot.Kode_Barang,
+            Deskripsi: lot.Deskripsi, No_PO_Internal: lot.No_PO_Internal, Brand: lot.Brand, Qty_Retur: q,
+            Satuan: 'PCE', Kemasan: lot.Kemasan || 'BE', Warna: lot.Warna, Nama_Mandarin: lot.Nama_Mandarin || '',
+            Remark: lot.Remark || 'Bulk', Alasan_Retur: data.Alasan_Retur || ''
+          };
+          db.wip.retur.unshift(row);
+          saveDemoDb(db);
+          return { success: true, data: row, message: 'Retur ke ' + data.Unit_Terkait + ' berhasil dicatat (' + noRet + ')' };
+        }
+      }
     }
 
     return { success: true, data: null, message: 'OK (Demo)' };

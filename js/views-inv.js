@@ -410,7 +410,7 @@
       return `<table class="wms-table w-full text-left text-xs">
         <thead><tr><th class="px-4 py-3">Kode Lokator</th><th class="px-4 py-3">Zona</th><th class="px-4 py-3">Rak/Baris</th><th class="px-4 py-3">Tipe</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Aksi / Barcode</th></tr></thead>
         <tbody>${rows.map(function (r, idx) {
-          const pill = r.Tipe_Lokator === 'Reject' || r.Tipe_Lokator === 'Scrap' ? 'bg-red-100 text-red-800' : (r.Tipe_Lokator === 'Allowance' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-800');
+          const pill = (r.Tipe_Lokator === 'Reject' || r.Tipe_Lokator === 'Scrap' || r.Tipe_Lokator === 'WIP_Sewing_Reject') ? 'bg-red-100 text-red-800' : (r.Tipe_Lokator === 'Allowance' ? 'bg-amber-100 text-amber-800' : (r.Tipe_Lokator === 'WIP_Sewing' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-800'));
           return `<tr>
             <td class="px-4 py-2.5 font-mono-data font-bold">${esc(r.Kode_Lokator)}</td>
             <td class="px-4 py-2.5">${esc(r.Nama_Zona)}</td><td class="px-4 py-2.5">${esc(r.Rak_Baris)}</td>
@@ -492,7 +492,7 @@
         { k: 'Kode_Lokator', l: 'Kode Lokator *', req: true, ph: 'R-A01-03 / LOC-SCRAP-2' },
         { k: 'Nama_Zona', l: 'Nama Zona', ph: 'Zona A' },
         { k: 'Rak_Baris', l: 'Rak / Baris', ph: 'Rak A Baris 03' },
-        { k: 'Tipe_Lokator', l: 'Tipe Lokator', opts: ['Reguler', 'Scrap', 'Reject', 'Allowance'] },
+        { k: 'Tipe_Lokator', l: 'Tipe Lokator', opts: ['Reguler', 'WIP_Sewing', 'WIP_Sewing_Reject', 'Scrap', 'Reject', 'Allowance'] },
         { k: 'Kapasitas_Catatan', l: 'Catatan', ph: 'Keterangan lokator' },
         { k: 'Status', l: 'Status', opts: ['Aktif', 'Nonaktif'] }
       ],

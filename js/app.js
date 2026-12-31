@@ -17,6 +17,7 @@
     { group: 'grp_ops', id: 'outbound', labelKey: 'nav_outbound', icon: 'local_shipping', subKey: 'sub_outbound' },
     { group: 'grp_ops', id: 'retur', labelKey: 'nav_retur', icon: 'assignment_return', subKey: 'sub_retur' },
     { group: 'grp_ops', id: 'mutasi', labelKey: 'nav_mutasi', icon: 'swap_horiz', subKey: 'sub_mutasi' },
+    { group: 'grp_ops', id: 'wip_sewing', labelKey: 'nav_wip_sewing', icon: 'content_cut', subKey: 'sub_wip_sewing', badgeKey: 'pendingWipPl' },
     { group: 'grp_inv', id: 'stok', labelKey: 'nav_stok', icon: 'layers', subKey: 'sub_stok' },
     { group: 'grp_inv', id: 'sto', labelKey: 'nav_sto', icon: 'fact_check', subKey: 'sub_sto', badgeKey: 'pendingSto' },
     { group: 'grp_inv', id: 'reports', labelKey: 'nav_reports', icon: 'description', subKey: 'sub_reports' },
@@ -38,6 +39,7 @@
     packinglist: { headers: [], details: [] },
     transaksi: { masuk: [], keluar: [], retur: [], mutasi: [] },
     sto: { headers: [], details: [] },
+    wip: { stok: [], plHeaders: [], plDetails: [], masuk: [], keluar: [], retur: [] },
     struk: { templates: [], printer: {} },
     docEngine: { templates: [], pejabat: [], dokumenTerbaru: [] },
     currentRoute: 'dashboard'
@@ -55,6 +57,7 @@
     'Kode_Barang', 'Barcode_SKU', 'Kode_Lokator', 'Kode_Lokator_Tujuan', 'Kode_Lokator_Asal',
     'Lokator_Asal', 'Lokator_Tujuan', 'ID_Stok', 'ID_Stok_Asal', 'ID_Stok_Tujuan', 'Kode_Line',
     'No_Terima', 'No_Slip_Keluar', 'No_Retur', 'No_Mutasi', 'No_STO', 'STO_Detail_ID',
+    'ID_WIP_Stok', 'Tujuan_Perakitan', 'Arah_Retur', 'Unit_Terkait', 'Nama_Pengirim', 'Nama_Penerima',
     'Brand', 'Deskripsi', 'Nama_Mandarin', 'Ukuran', 'Warna', 'Satuan', 'Kontak', 'User_ID', 'Username'
   ];
 
@@ -108,6 +111,16 @@
         details: normalizeRows(d.sto.details)
       };
     }
+    if (d.wip) {
+      state.wip = {
+        stok: normalizeRows(d.wip.stok),
+        plHeaders: normalizeRows(d.wip.plHeaders),
+        plDetails: normalizeRows(d.wip.plDetails),
+        masuk: normalizeRows(d.wip.masuk),
+        keluar: normalizeRows(d.wip.keluar),
+        retur: normalizeRows(d.wip.retur)
+      };
+    }
     if (d.struk) {
       state.struk = d.struk;
       global.StrukPrinter.pasang({
@@ -141,7 +154,8 @@
 
     const badges = {
       pendingPl: (state.packinglist.headers || []).filter(function (h) { return h.Status_Bongkar !== 'Selesai'; }).length,
-      pendingSto: (state.sto.headers || []).filter(function (h) { return h.Status_Approval === 'Menunggu Approval'; }).length
+      pendingSto: (state.sto.headers || []).filter(function (h) { return h.Status_Approval === 'Menunggu Approval'; }).length,
+      pendingWipPl: ((state.wip && state.wip.plHeaders) || []).filter(function (h) { return h.Status_Bongkar !== 'Selesai'; }).length
     };
 
     const langSel = document.getElementById('langSwitcher');
@@ -216,6 +230,7 @@
     else if (route === 'outbound') global.WMSViewsOps.renderOutbound();
     else if (route === 'retur') global.WMSViewsOps.renderRetur();
     else if (route === 'mutasi') global.WMSViewsOps.renderMutasi();
+    else if (route === 'wip_sewing') global.WMSViewsWip.render();
     else if (route === 'stok') global.WMSViewsInv.renderStok();
     else if (route === 'sto') global.WMSViewsInv.renderSto();
     else if (route === 'reports') global.DocEngineUI.render(params);
@@ -244,6 +259,7 @@
         } else if (showFeedback) {
           const isUnloadingOpen = !!document.querySelector('[data-unld-row]');
           if (state.currentRoute === 'packinglist' && !isUnloadingOpen) global.WMSViewsOps.renderPackinglist();
+          else if (state.currentRoute === 'wip_sewing' && !document.querySelector('[data-wip-unld-row]')) global.WMSViewsWip.render();
           else if (state.currentRoute === 'stok') global.WMSViewsInv.renderStok();
           else if (state.currentRoute === 'sto') global.WMSViewsInv.renderSto();
           else if (state.currentRoute === 'reports') global.DocEngineUI.render();

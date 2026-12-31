@@ -1,0 +1,2241 @@
+/**
+ * ============================================================================
+ * VIEWS-WIP.JS — Modul UI Gudang WIP Sewing (0ms Instant SPA)
+ * ============================================================================
+ * Sub-Menu Lengkap:
+ * 1. Stok Gudang WIP Sewing (bersatu dari Sewing Line 1, Line 2 & Pabrik Solo)
+ * 2. Packinglist Solo (khusus kedatangan Pabrik Solo: wajib No. PL & Harga,
+ *    upload Excel/CSV, validasi bongkar otomatis bersatu ke Gudang WIP Sewing)
+ * 3. Masuk (Sewing Line 1 & 2) — Tanda Terima (Pengirim & Penerima) + Cetak A4
+ * 4. Keluar (Ke Perakitan 1, 2, 3, 5, 6) — Picker Lot + Keranjang + Slip A4
+ * 5. Retur WIP Sewing 2 Arah:
+ *    - Perakitan (1/2/3/5/6) -> Gudang WIP Sewing (Baik atau Rijek)
+ *    - Gudang WIP Sewing -> Sewing Line 1, Sewing Line 2, atau Pabrik Solo
+ */
+(function (global) {
+  'use strict';
+
+  const SUMBER_DIRECT = ['Sewing Line 1', 'Sewing Line 2'];
+  const PERAKITAN_LIST = ['Perakitan 1', 'Perakitan 2', 'Perakitan 3', 'Perakitan 5', 'Perakitan 6'];
+  const RETUR_SEWING_LIST = ['Sewing Line 1', 'Sewing Line 2', 'Pabrik Solo'];
+  const KOMPONEN_SUGGESTIONS = [
+    'Body Atas', 'Body Bawah', 'Sensowei', 'Tutup Atas', 'Tutup Bawah',
+    'Lining Dalam', 'Kantong Depan', 'Kantong Samping', 'Tali Handle', 'Panel Samping'
+  ];
+
+  // State UI Lokal (0ms switching tanpa hilang input)
+  let _activeTab = 'stok'; // 'stok' | 'pl_solo' | 'masuk' | 'keluar' | 'retur'
+  let _stokFilter = { q: '', kondisi: '', kemasan: '', remark: '', lokator: '' };
+  let _plFilter = { q: '', status: '' };
+  let _plDoneCollapsed = false;
+  let _plFormItems = [];
+  let _plEditingNo = null;
+
+  let _masukSub = 'form'; // 'form' | 'history'
+  let _masukFilter = { q: '', sumber: '' };
+  let _masukForm = { sumber: 'Sewing Line 1', pengirim: '', penerima: '', lokTujuan: 'WIP-SEW', catatan: '' };
+  let _masukItems = [];
+  let _lastMasukReceipt = null;
+
+  let _keluarSub = 'form'; // 'form' | 'history'
+  let _keluarFilter = { q: '', tujuan: '' };
+  let _keluarPicker = { q: '', po: '' };
+  let _keluarForm = { tujuan: 'Perakitan 1', peminta: '', penyiap: '', catatan: '' };
+  let _keluarCart = [];
+  let _lastKeluarSlip = null;
+
+  let _returSub = 'form'; // 'form' | 'history'
+  let _returArah = 'Perakitan_Ke_WIP'; // 'Perakitan_Ke_WIP' | 'WIP_Ke_Sewing'
+  let _returFilter = { q: '', arah: '', kondisi: '' };
+  let _returLotFilter = { q: '', kondisi: '' };
+  let _returFormIn = {
+    unit: 'Perakitan 1', kondisi: 'Baik', lokTujuan: 'WIP-SEW',
+    pengirim: '', penerima: '', kode: '', deskripsi: '', po: '', brand: '',
+    qty: '', kemasan: 'BE', warna: '', mandarin: '', remark: 'Bulk', alasan: ''
+  };
+  let _returFormOut = {
+    unit: 'Sewing Line 1', idStok: '', pengirim: '', penerima: '', qty: '', alasan: ''
+  };
+
+  // --------------------------------------------------------------------------
+  // HELPERS
+  // --------------------------------------------------------------------------
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function num(n) { return Number(n || 0).toLocaleString('id-ID'); }
+  function rp(n, curr) {
+    const c = String(curr || 'IDR').toUpperCase();
+    const prefix = c === 'USD' ? '$ ' : (c === 'RMB' || c === 'CNY' ? '¥ ' : 'Rp ');
+    return prefix + Number(n || 0).toLocaleString('id-ID');
+  }
+  function sameKey(a, b) {
+    return String(a === undefined || a === null ? '' : a).trim().toUpperCase() === String(b === undefined || b === null ? '' : b).trim().toUpperCase();
+  }
+  function getWipState() {
+    const st = global.WMSApp.state;
+    if (!st.wip) st.wip = { stok: [], plHeaders: [], plDetails: [], masuk: [], keluar: [], retur: [] };
+    return st.wip;
+  }
+  function canSeePrice() {
+    const u = global.WMSApp.state.user;
+    return !!(u && (u.role === 'Owner' || u.role === 'Manager'));
+  }
+  function isOwner() {
+    const u = global.WMSApp.state.user;
+    return !!(u && u.role === 'Owner');
+  }
+  function getCurrentUserName() {
+    const u = global.WMSApp.state.user;
+    return (u && (u.nama || u.username)) || '';
+  }
+  function getWipLocators(preferKondisi) {
+    const all = ((global.WMSApp.state.masters && global.WMSApp.state.masters.lokator) || []).filter(function (l) {
+      return String(l.Status || 'Aktif') === 'Aktif' && (
+        String(l.Tipe_Lokator || '').indexOf('WIP_Sewing') === 0 ||
+        /^WIP/i.test(String(l.Kode_Lokator || '')) ||
+        /WIP\s*SEW/i.test(String(l.Nama_Zona || ''))
+      );
+    });
+    const list = all.slice();
+    if (!list.some(function (l) { return sameKey(l.Kode_Lokator, 'WIP-SEW'); })) {
+      list.unshift({ Kode_Lokator: 'WIP-SEW', Nama_Zona: 'Gudang WIP Sewing', Rak_Baris: 'Area WIP Sewing (Baik)', Tipe_Lokator: 'WIP_Sewing' });
+    }
+    if (!list.some(function (l) { return sameKey(l.Kode_Lokator, 'WIP-SEW-RJ'); })) {
+      list.push({ Kode_Lokator: 'WIP-SEW-RJ', Nama_Zona: 'Gudang WIP Sewing', Rak_Baris: 'Area WIP Sewing (Rijek)', Tipe_Lokator: 'WIP_Sewing_Reject' });
+    }
+    if (preferKondisi === 'Rijek') {
+      return list.sort(function (a, b) {
+        const aRj = String(a.Tipe_Lokator) === 'WIP_Sewing_Reject' || /RJ/i.test(a.Kode_Lokator) ? 0 : 1;
+        const bRj = String(b.Tipe_Lokator) === 'WIP_Sewing_Reject' || /RJ/i.test(b.Kode_Lokator) ? 0 : 1;
+        return aRj - bRj;
+      });
+    }
+    return list;
+  }
+  function getPoMasterList() {
+    return (global.WMSApp.state.masters && global.WMSApp.state.masters.po) || [];
+  }
+  function findBrandByPo(poNo) {
+    const found = getPoMasterList().find(function (p) { return sameKey(p.No_PO_Internal, poNo); });
+    return found ? String(found.Brand || '') : '';
+  }
+  function makeEmptyItem(defaultPo, defaultBrand) {
+    return {
+      Kode_Barang: '',
+      Deskripsi: '',
+      No_PO_Internal: defaultPo || '',
+      Brand: defaultBrand || '',
+      Qty_Masuk: '',
+      Qty_Packinglist: '',
+      Kemasan: 'BE',
+      Warna: '',
+      Nama_Mandarin: '',
+      Remark: 'Bulk',
+      Harga_Satuan: ''
+    };
+  }
+  function renderDatalists() {
+    const pos = getPoMasterList();
+    return `
+      <datalist id="wipKomponenList">
+        ${KOMPONEN_SUGGESTIONS.map(function (k) { return `<option value="${esc(k)}"></option>`; }).join('')}
+      </datalist>
+      <datalist id="wipPoList">
+        ${pos.map(function (p) { return `<option value="${esc(p.No_PO_Internal)}">${esc(p.Brand)} — ${esc(p.Customer_Style || '')}</option>`; }).join('')}
+      </datalist>`;
+  }
+  function kondisiPill(k) {
+    return String(k || 'Baik') === 'Rijek'
+      ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800 border border-red-200">Rijek</span>'
+      : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">Baik</span>';
+  }
+  function kemasanPill(k) {
+    return String(k || 'BE').toUpperCase() === 'PK'
+      ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-data font-bold bg-purple-100 text-purple-800">PK</span>'
+      : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-data font-bold bg-indigo-100 text-indigo-800">BE</span>';
+  }
+  function remarkPill(r) {
+    return String(r || 'Bulk') === 'Allowance'
+      ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Allowance</span>'
+      : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">Bulk</span>';
+  }
+
+  // --------------------------------------------------------------------------
+  // ENTRY RENDER UTAMA (KPI + SUB-MENU TABS)
+  // --------------------------------------------------------------------------
+  function render() {
+    const wip = getWipState();
+    const activeStok = (wip.stok || []).filter(function (s) { return Number(s.Qty_Saldo || 0) > 0; });
+    const stokBaik = activeStok.filter(function (s) { return String(s.Kondisi || 'Baik') !== 'Rijek'; });
+    const stokRijek = activeStok.filter(function (s) { return String(s.Kondisi || '') === 'Rijek'; });
+    const totalBaikQty = stokBaik.reduce(function (a, b) { return a + Number(b.Qty_Saldo || 0); }, 0);
+    const totalRijekQty = stokRijek.reduce(function (a, b) { return a + Number(b.Qty_Saldo || 0); }, 0);
+    const pendingPlSolo = (wip.plHeaders || []).filter(function (h) { return h.Status_Bongkar !== 'Selesai'; });
+    const pendingPlQty = pendingPlSolo.reduce(function (a, b) { return a + Number(b.Total_Qty || 0); }, 0);
+    const ymNow = new Date().toISOString().slice(0, 7);
+    const keluarBulanIni = (wip.keluar || []).filter(function (k) { return String(k.Tanggal_Keluar || '').slice(0, 7) === ymNow; })
+      .reduce(function (a, b) { return a + Number(b.Qty_Keluar || 0); }, 0);
+    const totalNilaiSolo = activeStok.reduce(function (a, b) { return a + (Number(b.Qty_Saldo || 0) * Number(b.Harga_Satuan || 0)); }, 0);
+    const showPrice = canSeePrice();
+
+    if (!_masukItems.length) _masukItems = [makeEmptyItem()];
+    if (!_masukForm.penerima) _masukForm.penerima = getCurrentUserName();
+    if (!_keluarForm.penyiap) _keluarForm.penyiap = getCurrentUserName();
+    if (!_returFormIn.penerima) _returFormIn.penerima = getCurrentUserName();
+    if (!_returFormOut.pengirim) _returFormOut.pengirim = getCurrentUserName();
+
+    const tabs = [
+      { id: 'stok', label: 'Stok Gudang WIP', icon: 'warehouse', badge: activeStok.length, badgeCls: 'bg-slate-200 text-slate-800' },
+      { id: 'pl_solo', label: 'Packinglist Solo', icon: 'inventory', badge: pendingPlSolo.length, badgeCls: pendingPlSolo.length ? 'bg-secondary-container text-white' : 'bg-slate-200 text-slate-700' },
+      { id: 'masuk', label: 'Masuk (Line 1 & 2)', icon: 'receipt_long', badge: (wip.masuk || []).length, badgeCls: 'bg-emerald-100 text-emerald-800' },
+      { id: 'keluar', label: 'Keluar (Perakitan)', icon: 'local_shipping', badge: (wip.keluar || []).length, badgeCls: 'bg-sky-100 text-sky-800' },
+      { id: 'retur', label: 'Retur WIP', icon: 'assignment_return', badge: (wip.retur || []).length, badgeCls: 'bg-amber-100 text-amber-800' }
+    ];
+
+    let bodyHtml = '';
+    if (_activeTab === 'stok') bodyHtml = renderTabStok(activeStok);
+    else if (_activeTab === 'pl_solo') bodyHtml = renderTabPlSolo();
+    else if (_activeTab === 'masuk') bodyHtml = renderTabMasuk();
+    else if (_activeTab === 'keluar') bodyHtml = renderTabKeluar(stokBaik);
+    else if (_activeTab === 'retur') bodyHtml = renderTabRetur(activeStok);
+
+    const html = `
+      <div class="wms-view-enter space-y-4">
+        ${renderDatalists()}
+
+        <!-- KPI Ringkasan Gudang WIP Sewing -->
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div class="wms-card p-3.5 border-t-4 border-t-primary-container">
+            <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+              <span>Stok WIP (Baik)</span>
+              <span class="material-symbols-outlined text-[18px] text-primary-container">warehouse</span>
+            </div>
+            <div class="font-mono-data text-xl lg:text-2xl font-extrabold text-on-surface mt-1">${num(totalBaikQty)} <span class="text-xs font-bold text-slate-500">PCE</span></div>
+            <div class="text-[11px] text-emerald-700 font-semibold mt-0.5">${stokBaik.length} Lot di Lokator WIP Sewing</div>
+          </div>
+
+          <div class="wms-card p-3.5 border-t-4 border-t-secondary-container">
+            <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+              <span>PL Solo Pending</span>
+              <span class="material-symbols-outlined text-[18px] text-secondary-container">hourglass_top</span>
+            </div>
+            <div class="font-mono-data text-xl lg:text-2xl font-extrabold text-on-surface mt-1">${pendingPlSolo.length} <span class="text-xs font-bold text-slate-500">PL</span></div>
+            <div class="text-[11px] text-amber-700 font-semibold mt-0.5">${num(pendingPlQty)} PCE menunggu bongkar</div>
+          </div>
+
+          <div class="wms-card p-3.5 border-t-4 border-t-semantic-steel-blue">
+            <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+              <span>Keluar Bulan Ini</span>
+              <span class="material-symbols-outlined text-[18px] text-semantic-steel-blue">local_shipping</span>
+            </div>
+            <div class="font-mono-data text-xl lg:text-2xl font-extrabold text-on-surface mt-1">${num(keluarBulanIni)} <span class="text-xs font-bold text-slate-500">PCE</span></div>
+            <div class="text-[11px] text-sky-700 font-semibold mt-0.5">Ke Perakitan 1, 2, 3, 5, 6</div>
+          </div>
+
+          <div class="wms-card p-3.5 border-t-4 border-t-semantic-crimson">
+            <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+              <span>Stok WIP Rijek</span>
+              <span class="material-symbols-outlined text-[18px] text-semantic-crimson">report_problem</span>
+            </div>
+            <div class="font-mono-data text-xl lg:text-2xl font-extrabold text-semantic-crimson mt-1">${num(totalRijekQty)} <span class="text-xs font-bold text-red-400">PCE</span></div>
+            <div class="text-[11px] text-red-700 font-semibold mt-0.5">${stokRijek.length} Lot siap retur ke Sewing/Solo</div>
+          </div>
+
+          <div class="wms-card p-3.5 border-t-4 border-t-semantic-emerald col-span-2 lg:col-span-1">
+            <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+              <span>Valuasi WIP Solo</span>
+              <span class="material-symbols-outlined text-[18px] text-semantic-emerald">payments</span>
+            </div>
+            <div class="font-mono-data text-lg lg:text-xl font-extrabold text-emerald-700 mt-1 truncate">
+              ${showPrice ? rp(totalNilaiSolo, 'IDR') : '<span class="text-xs text-slate-400 font-sans">Terkunci (Mgr/Own)</span>'}
+            </div>
+            <div class="text-[11px] text-on-surface-variant mt-0.5">Berdasarkan Harga PL Solo</div>
+          </div>
+        </div>
+
+        <!-- Sub-Menu Navigasi WIP Sewing -->
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar bg-slate-200/90 p-1.5 rounded-xl border border-border-table">
+          ${tabs.map(function (t) {
+            const act = _activeTab === t.id;
+            return `
+              <button onclick="WMSViewsWip.setTab('${t.id}')" class="h-10 px-3.5 rounded-lg text-xs font-bold whitespace-nowrap flex items-center gap-2 transition-all ${act ? 'bg-primary-container text-white shadow-sm' : 'text-on-surface-variant hover:bg-white/70 hover:text-on-surface'}">
+                <span class="material-symbols-outlined text-[18px] ${act ? 'text-secondary-container' : ''}">${t.icon}</span>
+                <span>${t.label}</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono-data font-bold ${act ? 'bg-secondary-container text-white' : t.badgeCls}">${t.badge}</span>
+              </button>`;
+          }).join('')}
+        </div>
+
+        <!-- Konten Sub-Menu Aktif -->
+        ${bodyHtml}
+      </div>
+    `;
+    document.getElementById('mainContent').innerHTML = html;
+  }
+
+  function setTab(t) {
+    _activeTab = t;
+    render();
+  }
+
+  // ==========================================================================
+  // TAB 1: STOK GUDANG WIP SEWING (BERSATU DARI LINE 1, LINE 2 & PABRIK SOLO)
+  // ==========================================================================
+  function getFilteredWipStok(allActive) {
+    return (allActive || []).filter(function (s) {
+      if (_stokFilter.kondisi && !sameKey(s.Kondisi || 'Baik', _stokFilter.kondisi)) return false;
+      if (_stokFilter.kemasan && !sameKey(s.Kemasan, _stokFilter.kemasan)) return false;
+      if (_stokFilter.remark && !sameKey(s.Remark, _stokFilter.remark)) return false;
+      if (_stokFilter.lokator && !sameKey(s.Kode_Lokator, _stokFilter.lokator)) return false;
+      if (_stokFilter.q) {
+        const hay = [
+          s.ID_WIP_Stok, s.Kode_Lokator, s.Kode_Barang, s.Deskripsi, s.Nama_Mandarin,
+          s.No_PO_Internal, s.Brand, s.Warna, s.Kemasan, s.Remark, s.No_Packinglist, s.Sumber_Terakhir
+        ].join(' ').toLowerCase();
+        if (hay.indexOf(_stokFilter.q.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderTabStok(allActive) {
+    const rows = getFilteredWipStok(allActive);
+    const totalPce = rows.reduce(function (a, b) { return a + Number(b.Qty_Saldo || 0); }, 0);
+    const loks = Array.from(new Set(allActive.map(function (s) { return s.Kode_Lokator; }))).filter(Boolean);
+    const showPrice = canSeePrice();
+
+    return `
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm lg:text-base font-bold text-on-surface">Stok Lokator Gudang WIP Sewing</h2>
+            <p class="text-xs text-on-surface-variant">Gabungan stok dari Sewing Line 1, Sewing Line 2, dan Packinglist Pabrik Solo (${rows.length} lot • Total: <strong class="font-mono-data text-on-surface">${num(totalPce)} PCE</strong>)</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="WMSViewsWip.exportData('stok','xlsx')" class="h-9 px-3 rounded-lg border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">table_view</span>Excel</button>
+            <button onclick="WMSViewsWip.exportData('stok','csv')" class="h-9 px-3 rounded-lg border border-border-structural bg-white hover:bg-slate-50 font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">download</span>CSV</button>
+            <button onclick="WMSViewsWip.setTab('masuk')" class="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">add_box</span>Terima Line 1/2</button>
+            <button onclick="WMSViewsWip.setTab('pl_solo')" class="h-9 px-3.5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">inventory</span>PL Solo</button>
+          </div>
+        </div>
+
+        <!-- Filter Bar 0ms -->
+        <div class="wms-card p-3 grid grid-cols-2 lg:grid-cols-6 gap-2">
+          <input id="wipStokSearch" type="text" value="${esc(_stokFilter.q)}" oninput="WMSViewsWip.setStokFilter('q',this.value)" placeholder="Cari Kode / Komponen / PO / Warna / Mandarin..." class="col-span-2 h-10 rounded-lg border-border-structural text-xs" />
+          <select onchange="WMSViewsWip.setStokFilter('kondisi',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+            <option value="">Semua Kondisi</option>
+            <option value="Baik" ${_stokFilter.kondisi === 'Baik' ? 'selected' : ''}>Baik (Siap Perakitan)</option>
+            <option value="Rijek" ${_stokFilter.kondisi === 'Rijek' ? 'selected' : ''}>Rijek (Retur)</option>
+          </select>
+          <select onchange="WMSViewsWip.setStokFilter('kemasan',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+            <option value="">Semua Kemasan</option>
+            <option value="BE" ${_stokFilter.kemasan === 'BE' ? 'selected' : ''}>Kemasan BE</option>
+            <option value="PK" ${_stokFilter.kemasan === 'PK' ? 'selected' : ''}>Kemasan PK</option>
+          </select>
+          <select onchange="WMSViewsWip.setStokFilter('remark',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+            <option value="">Semua Remark</option>
+            <option value="Bulk" ${_stokFilter.remark === 'Bulk' ? 'selected' : ''}>Bulk</option>
+            <option value="Allowance" ${_stokFilter.remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
+          </select>
+          <select onchange="WMSViewsWip.setStokFilter('lokator',this.value)" class="h-10 rounded-lg border-border-structural font-mono-data text-xs">
+            <option value="">Semua Lokator WIP</option>
+            ${loks.map(function (l) { return `<option value="${esc(l)}" ${_stokFilter.lokator === l ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}
+          </select>
+        </div>
+
+        <!-- Mobile Cards -->
+        <div class="grid grid-cols-1 gap-3 md:hidden">
+          ${rows.map(function (s) {
+            return `
+              <div class="wms-card p-4 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-mono-data font-bold text-xs">${esc(s.Kode_Lokator)}</span>
+                    ${kondisiPill(s.Kondisi)}
+                    ${kemasanPill(s.Kemasan)}
+                    ${remarkPill(s.Remark)}
+                  </div>
+                  <span class="font-mono-data font-extrabold text-sm text-emerald-700">${num(s.Qty_Saldo)} PCE</span>
+                </div>
+                <div class="text-xs">
+                  <div class="font-mono-data font-bold">${esc(s.Kode_Barang)} — <span class="font-sans text-on-surface">${esc(s.Deskripsi)}</span></div>
+                  <div class="text-[11px] text-on-surface-variant mt-0.5">PO: <strong class="font-mono-data">${esc(s.No_PO_Internal || '-')}</strong> • ${esc(s.Brand || '-')} • Warna: <strong>${esc(s.Warna || '-')}</strong></div>
+                  ${s.Nama_Mandarin ? `<div class="text-[11px] text-slate-500">中文: ${esc(s.Nama_Mandarin)}</div>` : ''}
+                  <div class="text-[11px] text-slate-500 mt-0.5">Sumber terakhir: ${esc(s.Sumber_Terakhir || '-')} ${s.No_Packinglist && s.No_Packinglist !== '-' ? '• Ref: ' + esc(s.No_Packinglist) : ''} ${showPrice && Number(s.Harga_Satuan || 0) > 0 ? '• ' + rp(s.Harga_Satuan, s.Mata_Uang) : ''}</div>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 pt-1">
+                  <button onclick="WMSViewsWip.printLotBarcode('${esc(s.ID_WIP_Stok)}')" class="h-9 rounded-lg border border-border-structural text-[11px] font-bold flex items-center justify-center gap-1"><span class="material-symbols-outlined text-[15px]">barcode</span>Label</button>
+                  <button onclick="WMSViewsWip.quickKeluarLot('${esc(s.ID_WIP_Stok)}')" class="h-9 rounded-lg bg-secondary-container text-white text-[11px] font-bold" ${s.Kondisi === 'Rijek' ? 'disabled style="opacity:.45"' : ''}>Keluar</button>
+                  <button onclick="WMSViewsWip.quickReturOutLot('${esc(s.ID_WIP_Stok)}')" class="h-9 rounded-lg bg-primary-container text-white text-[11px] font-bold">Retur</button>
+                </div>
+              </div>`;
+          }).join('') || '<div class="wms-card p-8 text-center text-xs text-slate-400">Belum ada stok di Gudang WIP Sewing sesuai filter.</div>'}
+        </div>
+
+        <!-- Desktop Dense Table -->
+        <div class="hidden md:block wms-card overflow-x-auto">
+          <table class="wms-table w-full text-left text-xs">
+            <thead>
+              <tr>
+                <th class="px-3 py-3">Lokator &amp; Kondisi</th>
+                <th class="px-3 py-3">Kode Barang &amp; Komponen</th>
+                <th class="px-3 py-3">PO Internal / Brand</th>
+                <th class="px-3 py-3">Warna &amp; Mandarin</th>
+                <th class="px-3 py-3">Kemasan / Remark</th>
+                <th class="px-3 py-3">Sumber / Ref PL</th>
+                <th class="px-3 py-3 text-right">Saldo (PCE)</th>
+                ${showPrice ? '<th class="px-3 py-3 text-right">Harga Solo</th>' : ''}
+                <th class="px-3 py-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(function (s) {
+                return `
+                  <tr>
+                    <td class="px-3 py-2.5 whitespace-nowrap">
+                      <div class="font-mono-data font-bold">${esc(s.Kode_Lokator)}</div>
+                      <div class="mt-0.5">${kondisiPill(s.Kondisi)}</div>
+                    </td>
+                    <td class="px-3 py-2.5">
+                      <div class="font-mono-data font-bold text-on-surface">${esc(s.Kode_Barang)}</div>
+                      <div class="font-semibold text-on-surface-variant">${esc(s.Deskripsi)}</div>
+                    </td>
+                    <td class="px-3 py-2.5 whitespace-nowrap">
+                      <div class="font-mono-data font-bold">${esc(s.No_PO_Internal || '-')}</div>
+                      <div class="text-[11px] text-on-surface-variant">${esc(s.Brand || '-')}</div>
+                    </td>
+                    <td class="px-3 py-2.5">
+                      <div class="font-bold">${esc(s.Warna || '-')}</div>
+                      <div class="text-[11px] text-slate-500">${esc(s.Nama_Mandarin || '-')}</div>
+                    </td>
+                    <td class="px-3 py-2.5 whitespace-nowrap space-x-1">
+                      ${kemasanPill(s.Kemasan)}
+                      ${remarkPill(s.Remark)}
+                    </td>
+                    <td class="px-3 py-2.5">
+                      <div class="text-[11px] font-semibold">${esc(s.Sumber_Terakhir || '-')}</div>
+                      <div class="font-mono-data text-[10px] text-slate-500">${esc(s.No_Packinglist || '-')}</div>
+                    </td>
+                    <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-emerald-700 whitespace-nowrap">${num(s.Qty_Saldo)} PCE</td>
+                    ${showPrice ? `<td class="px-3 py-2.5 font-mono-data text-right whitespace-nowrap">${Number(s.Harga_Satuan || 0) > 0 ? rp(s.Harga_Satuan, s.Mata_Uang) : '<span class="text-slate-400">-</span>'}</td>` : ''}
+                    <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+                      <button onclick="WMSViewsWip.printLotBarcode('${esc(s.ID_WIP_Stok)}')" title="Cetak Barcode Lot" class="h-8 px-2 rounded-lg border border-border-structural hover:bg-orange-50 text-[11px] font-bold"><span class="material-symbols-outlined text-[16px]">barcode</span></button>
+                      ${s.Kondisi !== 'Rijek' ? `<button onclick="WMSViewsWip.quickKeluarLot('${esc(s.ID_WIP_Stok)}')" class="h-8 px-2.5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white text-[11px] font-bold">Keluar</button>` : ''}
+                      <button onclick="WMSViewsWip.quickReturOutLot('${esc(s.ID_WIP_Stok)}')" class="h-8 px-2.5 rounded-lg bg-primary-container hover:bg-inverse-surface text-white text-[11px] font-bold">Retur</button>
+                    </td>
+                  </tr>`;
+              }).join('') || `<tr><td colspan="${showPrice ? 9 : 8}" class="px-4 py-8 text-center text-slate-400">Belum ada stok di Gudang WIP Sewing sesuai filter.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  function setStokFilter(k, v) {
+    _stokFilter[k] = v;
+    render();
+    if (k === 'q') {
+      const el = document.getElementById('wipStokSearch');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+    }
+  }
+
+  function printLotBarcode(lotId) {
+    const lot = (getWipState().stok || []).find(function (s) { return sameKey(s.ID_WIP_Stok, lotId); });
+    if (!lot || !global.StrukUI) return;
+    global.StrukUI.cetakLabelLot({
+      ID_Stok: lot.ID_WIP_Stok,
+      Kode_Lokator: lot.Kode_Lokator,
+      Tipe_Lokator: lot.Kondisi === 'Rijek' ? 'WIP Rijek' : 'WIP Sewing',
+      No_PO_Internal: lot.No_PO_Internal,
+      No_Packinglist: lot.No_Packinglist || '-',
+      Brand: lot.Brand,
+      Kode_Barang: lot.Kode_Barang,
+      Deskripsi: lot.Deskripsi + (lot.Nama_Mandarin ? ' / ' + lot.Nama_Mandarin : ''),
+      Ukuran: 'Kemasan ' + (lot.Kemasan || 'BE') + ' (' + (lot.Remark || 'Bulk') + ')',
+      Warna: lot.Warna,
+      Qty_Saldo: lot.Qty_Saldo,
+      Satuan: 'PCE'
+    });
+  }
+
+  function quickKeluarLot(lotId) {
+    const lot = (getWipState().stok || []).find(function (s) { return sameKey(s.ID_WIP_Stok, lotId); });
+    if (!lot) return;
+    addLotToKeluarCart(lot.ID_WIP_Stok);
+    _activeTab = 'keluar';
+    _keluarSub = 'form';
+    render();
+  }
+
+  function quickReturOutLot(lotId) {
+    _activeTab = 'retur';
+    _returSub = 'form';
+    _returArah = 'WIP_Ke_Sewing';
+    _returFormOut.idStok = lotId;
+    render();
+  }
+
+  // ==========================================================================
+  // TAB 2: PACKINGLIST SOLO (KEDATANGAN PABRIK SOLO -> BERSATU DI GUDANG WIP)
+  // ==========================================================================
+  function renderTabPlSolo() {
+    const wip = getWipState();
+    const showPrice = canSeePrice();
+    const owner = isOwner();
+
+    const filtered = (wip.plHeaders || []).filter(function (h) {
+      if (_plFilter.status && h.Status_Bongkar !== _plFilter.status) return false;
+      if (_plFilter.q) {
+        const hay = [h.No_Packinglist, h.No_PO_Internal, h.Catatan, h.Created_By].join(' ').toLowerCase();
+        if (hay.indexOf(_plFilter.q.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+
+    const pending = filtered.filter(function (h) { return h.Status_Bongkar !== 'Selesai'; });
+    const done = filtered.filter(function (h) { return h.Status_Bongkar === 'Selesai'; });
+
+    function renderPlRows(items, isDone) {
+      if (!items.length) {
+        return `<tr><td colspan="${showPrice ? 8 : 7}" class="px-4 py-7 text-center text-slate-400 text-xs">${isDone ? 'Belum ada Packinglist Solo yang selesai diterima.' : 'Semua Packinglist Solo sudah selesai dibongkar & bersatu di Gudang WIP Sewing.'}</td></tr>`;
+      }
+      return items.map(function (h) {
+        const stPill = h.Status_Bongkar === 'Selesai'
+          ? 'bg-emerald-100 text-emerald-800'
+          : (h.Status_Bongkar === 'Parsial' ? 'bg-amber-100 text-amber-800' : 'bg-orange-100 text-orange-800');
+        return `
+          <tr>
+            <td class="px-3 py-2.5">
+              <div class="font-mono-data font-bold text-on-surface">${esc(h.No_Packinglist)}</div>
+              <div class="text-[10px] text-indigo-700 font-bold">Pabrik Solo</div>
+            </td>
+            <td class="px-3 py-2.5 font-mono-data">${esc(String(h.Tgl_Packinglist || '').slice(0, 10))}</td>
+            <td class="px-3 py-2.5 font-mono-data font-bold">${esc(h.No_PO_Internal || '-')}</td>
+            <td class="px-3 py-2.5 font-mono-data text-right">${num(h.Total_Item)} item</td>
+            <td class="px-3 py-2.5 font-mono-data text-right font-bold">${num(h.Total_Qty)} PCE</td>
+            ${showPrice ? `<td class="px-3 py-2.5 font-mono-data text-right font-bold text-emerald-700">${rp(h.Total_Nilai, h.Mata_Uang)}</td>` : ''}
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${stPill}">${esc(h.Status_Bongkar)}</span></td>
+            <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+              ${!isDone ? `<button onclick="WMSViewsWip.openValidatePlSolo('${esc(h.No_Packinglist)}')" class="h-8 px-3 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white text-[11px] font-bold">Validasi Masuk WIP</button>` : ''}
+              <button onclick="WMSViewsWip.openPlSoloDetail('${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold">Detail</button>
+              ${owner ? `<button onclick="WMSViewsWip.openPlSoloFormModal('${esc(h.No_Packinglist)}')" class="h-8 px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 text-[11px] font-bold">Edit</button>` : ''}
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    return `
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm lg:text-base font-bold text-on-surface">Packinglist Khusus Pabrik Solo</h2>
+            <p class="text-xs text-on-surface-variant">Wajib Nomor Packinglist &amp; Harga Satuan. Setelah divalidasi bongkar, stok otomatis <strong>bersatu di Lokator Gudang WIP Sewing</strong>.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="WMSViewsWip.downloadPlSoloTemplate('xlsx')" class="h-9 px-3 rounded-lg border border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">description</span>Template Excel</button>
+            <button onclick="WMSViewsWip.openPlSoloFormModal(null)" class="h-10 px-4 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center gap-1.5 shadow-sm"><span class="material-symbols-outlined text-[18px]">add_circle</span>Input Packinglist Solo Baru</button>
+          </div>
+        </div>
+
+        <div class="wms-card p-3 flex flex-wrap gap-2">
+          <input id="wipPlSearch" type="text" value="${esc(_plFilter.q)}" oninput="WMSViewsWip.setPlFilter('q',this.value)" placeholder="Cari No. Packinglist Solo / PO Internal / Catatan..." class="flex-1 min-w-[200px] h-10 rounded-lg border-border-structural text-xs" />
+          <select onchange="WMSViewsWip.setPlFilter('status',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+            <option value="">Semua Status</option>
+            <option value="Menunggu Bongkar" ${_plFilter.status === 'Menunggu Bongkar' ? 'selected' : ''}>Menunggu Bongkar</option>
+            <option value="Parsial" ${_plFilter.status === 'Parsial' ? 'selected' : ''}>Parsial</option>
+            <option value="Selesai" ${_plFilter.status === 'Selesai' ? 'selected' : ''}>Selesai</option>
+          </select>
+        </div>
+
+        <!-- Antrean Menunggu Bongkar -->
+        <div class="wms-card overflow-hidden">
+          <div class="px-4 py-3 bg-primary-container text-white flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider">Antrean Packinglist Solo — Menunggu Validasi Masuk WIP (${pending.length})</div>
+              <div class="text-[11px] text-slate-300">Klik "Validasi Masuk WIP" saat barang dari Pabrik Solo tiba untuk menyatukan stok ke Lokator WIP Sewing</div>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="wms-table w-full text-left text-xs">
+              <thead>
+                <tr>
+                  <th class="px-3 py-2.5">No. Packinglist</th>
+                  <th class="px-3 py-2.5">Tanggal</th>
+                  <th class="px-3 py-2.5">PO Internal</th>
+                  <th class="px-3 py-2.5 text-right">Item</th>
+                  <th class="px-3 py-2.5 text-right">Total Qty</th>
+                  ${showPrice ? '<th class="px-3 py-2.5 text-right">Total Nilai</th>' : ''}
+                  <th class="px-3 py-2.5">Status</th>
+                  <th class="px-3 py-2.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>${renderPlRows(pending, false)}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sudah Selesai Diterima -->
+        <div class="wms-card overflow-hidden">
+          <div class="px-4 py-3 bg-slate-100 border-b border-border-table flex items-center justify-between">
+            <div class="text-xs font-bold text-on-surface">Riwayat Packinglist Solo Selesai Diterima (${done.length})</div>
+            <button onclick="WMSViewsWip.togglePlDone()" class="text-xs font-bold text-primary-container hover:underline">${_plDoneCollapsed ? 'Tampilkan' : 'Sembunyikan'}</button>
+          </div>
+          ${!_plDoneCollapsed ? `
+          <div class="overflow-x-auto">
+            <table class="wms-table w-full text-left text-xs">
+              <thead>
+                <tr>
+                  <th class="px-3 py-2.5">No. Packinglist</th>
+                  <th class="px-3 py-2.5">Tanggal</th>
+                  <th class="px-3 py-2.5">PO Internal</th>
+                  <th class="px-3 py-2.5 text-right">Item</th>
+                  <th class="px-3 py-2.5 text-right">Total Qty</th>
+                  ${showPrice ? '<th class="px-3 py-2.5 text-right">Total Nilai</th>' : ''}
+                  <th class="px-3 py-2.5">Status</th>
+                  <th class="px-3 py-2.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>${renderPlRows(done, true)}</tbody>
+            </table>
+          </div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function setPlFilter(k, v) {
+    _plFilter[k] = v;
+    render();
+    if (k === 'q') {
+      const el = document.getElementById('wipPlSearch');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+    }
+  }
+  function togglePlDone() { _plDoneCollapsed = !_plDoneCollapsed; render(); }
+
+  function openPlSoloFormModal(editNoPl) {
+    const wip = getWipState();
+    _plEditingNo = editNoPl || null;
+    let hdr = {
+      No_Packinglist: '',
+      Tgl_Packinglist: new Date().toISOString().slice(0, 10),
+      Tgl_Estimasi: new Date().toISOString().slice(0, 10),
+      No_PO_Internal: '',
+      Mata_Uang: 'IDR',
+      Catatan: ''
+    };
+    if (editNoPl) {
+      const foundHdr = (wip.plHeaders || []).find(function (h) { return sameKey(h.No_Packinglist, editNoPl); });
+      if (foundHdr) hdr = Object.assign({}, foundHdr);
+      _plFormItems = (wip.plDetails || []).filter(function (d) { return sameKey(d.No_Packinglist, editNoPl); }).map(function (d) {
+        return Object.assign({}, d);
+      });
+    } else {
+      _plFormItems = [makeEmptyItem()];
+    }
+
+    global.WMSApp.openModal(`
+      <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="font-bold text-sm">${editNoPl ? 'Edit Packinglist Solo (Owner): ' + esc(editNoPl) : 'Input Packinglist WIP Sewing — Pabrik Solo'}</h3>
+          <p class="text-[11px] text-slate-300">Wajib Nomor Packinglist &amp; Harga Satuan per komponen. Satuan: PCE, Kemasan: BE/PK.</p>
+        </div>
+        <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form onsubmit="WMSViewsWip.submitPlSoloForm(event)" class="p-5 overflow-y-auto space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold mb-1">Nomor Packinglist Solo *</label>
+            <input id="wipPlNo" required ${editNoPl ? 'readonly' : ''} value="${esc(hdr.No_Packinglist)}" placeholder="PL-SOLO-2026-012" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs ${editNoPl ? 'bg-slate-100' : ''}" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold mb-1">Tanggal Packinglist</label>
+            <input id="wipPlTgl" type="date" value="${esc(String(hdr.Tgl_Packinglist || '').slice(0, 10))}" class="w-full h-10 rounded-lg border-border-structural text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold mb-1">PO Internal (Default)</label>
+            <input id="wipPlPo" list="wipPoList" value="${esc(hdr.No_PO_Internal)}" onchange="WMSViewsWip.onPlHeaderPoChange(this.value)" placeholder="QH-2610118" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold mb-1">Mata Uang</label>
+            <select id="wipPlCurr" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs">
+              <option value="IDR" ${hdr.Mata_Uang === 'IDR' ? 'selected' : ''}>IDR (Rp)</option>
+              <option value="USD" ${hdr.Mata_Uang === 'USD' ? 'selected' : ''}>USD ($)</option>
+              <option value="RMB" ${hdr.Mata_Uang === 'RMB' ? 'selected' : ''}>RMB (¥)</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold mb-1">Catatan Pengiriman Pabrik Solo</label>
+          <input id="wipPlNote" value="${esc(hdr.Catatan)}" placeholder="Misal: Truk Solo batch sore / Surat jalan..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-table">
+          <div class="text-xs font-bold text-on-surface">Daftar Komponen WIP Sewing (Wajib Harga Satuan)</div>
+          <div class="flex flex-wrap gap-1.5">
+            <label class="h-8 px-3 rounded-lg border border-sky-600 text-sky-700 hover:bg-sky-50 font-bold text-[11px] flex items-center gap-1 cursor-pointer">
+              <span class="material-symbols-outlined text-[15px]">upload_file</span>Upload Excel/CSV
+              <input type="file" accept=".xlsx,.xls,.csv" onchange="WMSViewsWip.handlePlSoloUpload(event)" class="hidden" />
+            </label>
+            <button type="button" onclick="WMSViewsWip.downloadPlSoloTemplate('xlsx')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 font-bold text-[11px]">Template .xlsx</button>
+            <button type="button" onclick="WMSViewsWip.addPlFormRow()" class="h-8 px-3 rounded-lg bg-primary-container text-white font-bold text-[11px]">+ Tambah Item</button>
+          </div>
+        </div>
+
+        <div id="wipPlRowsBox" class="overflow-x-auto border border-border-table rounded-xl"></div>
+
+        <div class="flex items-center justify-between pt-3 border-t border-border-table">
+          <div id="wipPlGrandTotal" class="text-xs font-mono-data font-bold text-emerald-700"></div>
+          <div class="flex gap-2">
+            <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Batal</button>
+            <button id="btnSavePlSolo" type="submit" class="h-10 px-5 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs">${editNoPl ? 'Simpan Perubahan PL Solo' : 'Simpan Packinglist Solo'}</button>
+          </div>
+        </div>
+      </form>
+    `, 'max-w-6xl');
+
+    renderPlFormRows();
+  }
+
+  function onPlHeaderPoChange(poVal) {
+    const br = findBrandByPo(poVal);
+    _plFormItems.forEach(function (it) {
+      if (!it.No_PO_Internal) it.No_PO_Internal = poVal;
+      if (!it.Brand && br) it.Brand = br;
+    });
+    renderPlFormRows();
+  }
+
+  function addPlFormRow() {
+    const poEl = document.getElementById('wipPlPo');
+    const last = _plFormItems[_plFormItems.length - 1] || {};
+    const po = last.No_PO_Internal || (poEl ? poEl.value.trim() : '');
+    const br = last.Brand || findBrandByPo(po);
+    _plFormItems.push(makeEmptyItem(po, br));
+    renderPlFormRows();
+  }
+
+  function removePlFormRow(idx) {
+    if (_plFormItems.length <= 1) return;
+    _plFormItems.splice(idx, 1);
+    renderPlFormRows();
+  }
+
+  function updatePlFormCell(idx, key, val) {
+    if (!_plFormItems[idx]) return;
+    _plFormItems[idx][key] = val;
+    if (key === 'No_PO_Internal') {
+      const br = findBrandByPo(val);
+      if (br && !_plFormItems[idx].Brand) {
+        _plFormItems[idx].Brand = br;
+        renderPlFormRows();
+        return;
+      }
+    }
+    if (key === 'Qty_Packinglist' || key === 'Harga_Satuan') {
+      updatePlFormTotals();
+    }
+  }
+
+  function updatePlFormTotals() {
+    let tQty = 0, tVal = 0;
+    _plFormItems.forEach(function (it, idx) {
+      const q = Number(it.Qty_Packinglist || 0);
+      const p = Number(it.Harga_Satuan || 0);
+      tQty += q;
+      tVal += q * p;
+      const subEl = document.getElementById('wipPlSub_' + idx);
+      if (subEl) subEl.textContent = num(q * p);
+    });
+    const totEl = document.getElementById('wipPlGrandTotal');
+    const curr = (document.getElementById('wipPlCurr') && document.getElementById('wipPlCurr').value) || 'IDR';
+    if (totEl) totEl.textContent = 'Total: ' + num(tQty) + ' PCE • Nilai: ' + rp(tVal, curr);
+  }
+
+  function renderPlFormRows() {
+    const box = document.getElementById('wipPlRowsBox');
+    if (!box) return;
+    box.innerHTML = `
+      <table class="wms-table w-full text-left text-[11px]">
+        <thead>
+          <tr>
+            <th class="px-2 py-2">Kode Barang *</th>
+            <th class="px-2 py-2">Deskripsi Komponen *</th>
+            <th class="px-2 py-2">PO Internal</th>
+            <th class="px-2 py-2">Brand</th>
+            <th class="px-2 py-2">Warna</th>
+            <th class="px-2 py-2">Nama Mandarin</th>
+            <th class="px-2 py-2 w-20">Kemasan</th>
+            <th class="px-2 py-2 w-24">Remark</th>
+            <th class="px-2 py-2 w-24">QTY (PCE) *</th>
+            <th class="px-2 py-2 w-28">Harga Satuan *</th>
+            <th class="px-2 py-2 text-right">Subtotal</th>
+            <th class="px-2 py-2 w-8"></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${_plFormItems.map(function (it, idx) {
+            const sub = Number(it.Qty_Packinglist || 0) * Number(it.Harga_Satuan || 0);
+            return `
+              <tr>
+                <td class="p-1.5"><input required value="${esc(it.Kode_Barang)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Kode_Barang',this.value)" placeholder="WIP-BA-001" class="w-28 h-8 rounded border-border-structural font-mono-data text-[11px]" /></td>
+                <td class="p-1.5"><input required list="wipKomponenList" value="${esc(it.Deskripsi)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Deskripsi',this.value)" placeholder="Body Atas / Sensowei" class="w-36 h-8 rounded border-border-structural text-[11px]" /></td>
+                <td class="p-1.5"><input list="wipPoList" value="${esc(it.No_PO_Internal)}" onchange="WMSViewsWip.updatePlFormCell(${idx},'No_PO_Internal',this.value)" placeholder="PO Internal" class="w-28 h-8 rounded border-border-structural font-mono-data text-[11px]" /></td>
+                <td class="p-1.5"><input value="${esc(it.Brand)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Brand',this.value)" placeholder="Brand" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
+                <td class="p-1.5"><input value="${esc(it.Warna)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Warna',this.value)" placeholder="Warna" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
+                <td class="p-1.5"><input value="${esc(it.Nama_Mandarin)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Nama_Mandarin',this.value)" placeholder="中文名" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
+                <td class="p-1.5">
+                  <select onchange="WMSViewsWip.updatePlFormCell(${idx},'Kemasan',this.value)" class="w-16 h-8 rounded border-border-structural font-mono-data text-[11px]">
+                    <option value="BE" ${it.Kemasan !== 'PK' ? 'selected' : ''}>BE</option>
+                    <option value="PK" ${it.Kemasan === 'PK' ? 'selected' : ''}>PK</option>
+                  </select>
+                </td>
+                <td class="p-1.5">
+                  <select onchange="WMSViewsWip.updatePlFormCell(${idx},'Remark',this.value)" class="w-24 h-8 rounded border-border-structural text-[11px]">
+                    <option value="Bulk" ${it.Remark !== 'Allowance' ? 'selected' : ''}>Bulk</option>
+                    <option value="Allowance" ${it.Remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
+                  </select>
+                </td>
+                <td class="p-1.5"><input required type="number" min="1" step="any" value="${esc(it.Qty_Packinglist)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Qty_Packinglist',this.value)" placeholder="0" class="w-20 h-8 rounded border-border-structural font-mono-data font-bold text-[11px]" /></td>
+                <td class="p-1.5"><input required type="number" min="1" step="any" value="${esc(it.Harga_Satuan)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Harga_Satuan',this.value)" placeholder="Harga *" class="w-24 h-8 rounded border-amber-400 bg-amber-50/40 font-mono-data font-bold text-[11px]" /></td>
+                <td id="wipPlSub_${idx}" class="px-2 py-1.5 font-mono-data text-right font-bold text-slate-700">${num(sub)}</td>
+                <td class="p-1 text-center"><button type="button" onclick="WMSViewsWip.removePlFormRow(${idx})" class="text-slate-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">delete</span></button></td>
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`;
+    updatePlFormTotals();
+  }
+
+  async function submitPlSoloForm(e) {
+    e.preventDefault();
+    const noPl = document.getElementById('wipPlNo').value.trim();
+    if (!noPl) { global.WMSApp.toast('Nomor Packinglist Solo wajib diisi.', 'warning'); return; }
+    for (let i = 0; i < _plFormItems.length; i++) {
+      const it = _plFormItems[i];
+      if (!String(it.Kode_Barang || '').trim() || !String(it.Deskripsi || '').trim()) {
+        global.WMSApp.toast('Baris #' + (i + 1) + ': Kode Barang & Deskripsi komponen wajib diisi.', 'warning');
+        return;
+      }
+      if (Number(it.Qty_Packinglist || 0) <= 0) {
+        global.WMSApp.toast('Baris #' + (i + 1) + ': QTY (PCE) harus lebih dari 0.', 'warning');
+        return;
+      }
+      if (Number(it.Harga_Satuan || 0) <= 0) {
+        global.WMSApp.toast('Baris #' + (i + 1) + ': Harga Satuan wajib diisi (> 0) untuk Packinglist Solo.', 'warning');
+        return;
+      }
+    }
+
+    const btn = document.getElementById('btnSavePlSolo');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+    const payload = {
+      header: {
+        No_Packinglist: noPl,
+        Tgl_Packinglist: document.getElementById('wipPlTgl').value,
+        No_PO_Internal: document.getElementById('wipPlPo').value.trim(),
+        Mata_Uang: document.getElementById('wipPlCurr').value,
+        Catatan: document.getElementById('wipPlNote').value.trim()
+      },
+      items: _plFormItems
+    };
+    const action = _plEditingNo ? 'wip.plSolo.update' : 'wip.plSolo.save';
+    const res = await global.WMSApi.call(action, payload);
+    if (!res.success) {
+      global.WMSApp.toast(res.message || 'Gagal menyimpan Packinglist Solo.', 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Simpan Packinglist Solo'; }
+      return;
+    }
+    global.WMSApp.closeModal();
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(false);
+    render();
+  }
+
+  function downloadPlSoloTemplate(fmt) {
+    const sample = [
+      { Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_PCE: 450, Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500 },
+      { Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_PCE: 120, Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500 }
+    ];
+    if (global.DocEngineUI && global.DocEngineUI.exportRowsToFile) {
+      global.DocEngineUI.exportRowsToFile(sample, 'Template_Packinglist_Solo_WIP_Sewing', fmt || 'xlsx');
+    }
+  }
+
+  function handlePlSoloUpload(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file || typeof global.XLSX === 'undefined') {
+      global.WMSApp.toast('Library Excel belum siap atau file kosong.', 'warning');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      try {
+        const wb = global.XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = global.XLSX.utils.sheet_to_json(ws, { defval: '' });
+        if (!rows.length) { global.WMSApp.toast('File Excel/CSV kosong.', 'warning'); return; }
+        const pick = function (obj, keys) {
+          const objKeys = Object.keys(obj);
+          for (let i = 0; i < keys.length; i++) {
+            const target = keys[i].toLowerCase().replace(/[^a-z0-9]/g, '');
+            const found = objKeys.find(function (k) { return k.toLowerCase().replace(/[^a-z0-9]/g, '') === target; });
+            if (found !== undefined && obj[found] !== '') return obj[found];
+          }
+          return '';
+        };
+        const mapped = rows.map(function (r) {
+          return {
+            Kode_Barang: String(pick(r, ['Kode_Barang', 'Kode Barang', 'Kode'])).trim(),
+            Deskripsi: String(pick(r, ['Deskripsi', 'Komponen', 'Nama Komponen'])).trim(),
+            No_PO_Internal: String(pick(r, ['No_PO_Internal', 'PO Internal', 'PO'])).trim(),
+            Brand: String(pick(r, ['Brand', 'Merek'])).trim(),
+            Qty_Packinglist: Number(pick(r, ['Qty_PCE', 'Qty_Packinglist', 'QTY', 'Qty']) || 0),
+            Kemasan: String(pick(r, ['Kemasan', 'Pack']) || 'BE').trim().toUpperCase() === 'PK' ? 'PK' : 'BE',
+            Warna: String(pick(r, ['Warna', 'Color'])).trim(),
+            Nama_Mandarin: String(pick(r, ['Nama_Mandarin', 'Nama Mandarin', 'Mandarin'])).trim(),
+            Remark: String(pick(r, ['Remark', 'Keterangan']) || 'Bulk').trim().toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk',
+            Harga_Satuan: Number(pick(r, ['Harga_Satuan', 'Harga', 'Price']) || 0)
+          };
+        }).filter(function (x) { return x.Kode_Barang || x.Deskripsi; });
+        if (!mapped.length) { global.WMSApp.toast('Tidak ada baris valid terbaca dari file.', 'warning'); return; }
+        _plFormItems = mapped;
+        renderPlFormRows();
+        global.WMSApp.toast(mapped.length + ' item komponen berhasil dimuat dari file.', 'success');
+      } catch (err) {
+        global.WMSApp.toast('Gagal membaca file: ' + err.message, 'error');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+    ev.target.value = '';
+  }
+
+  function openValidatePlSolo(noPl) {
+    const wip = getWipState();
+    const hdr = (wip.plHeaders || []).find(function (h) { return sameKey(h.No_Packinglist, noPl); });
+    const dets = (wip.plDetails || []).filter(function (d) { return sameKey(d.No_Packinglist, noPl); });
+    if (!hdr) return;
+    const wipLoks = getWipLocators('Baik');
+
+    global.WMSApp.openModal(`
+      <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="font-bold text-sm">Validasi Bongkar Packinglist Solo → Gudang WIP Sewing</h3>
+          <p class="text-[11px] text-slate-300 font-mono-data">${esc(hdr.No_Packinglist)} • PO: ${esc(hdr.No_PO_Internal || '-')} • Stok otomatis bersatu di lokator WIP Sewing</p>
+        </div>
+        <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form onsubmit="WMSViewsWip.submitValidatePlSolo(event,'${esc(hdr.No_Packinglist)}')" class="p-5 overflow-y-auto space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold mb-1">Pengirim (Pabrik Solo / Sopir)</label>
+            <input id="wipValPengirim" value="Pabrik Solo" required class="w-full h-10 rounded-lg border-border-structural text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold mb-1">Penerima (Admin Gudang WIP) *</label>
+            <input id="wipValPenerima" value="${esc(getCurrentUserName())}" required class="w-full h-10 rounded-lg border-border-structural text-xs" />
+          </div>
+        </div>
+
+        <div class="overflow-x-auto border border-border-table rounded-xl">
+          <table class="wms-table w-full text-left text-xs">
+            <thead>
+              <tr>
+                <th class="px-3 py-2.5">Kode &amp; Komponen</th>
+                <th class="px-3 py-2.5">PO / Warna / Kemasan</th>
+                <th class="px-3 py-2.5 text-right">Qty PL</th>
+                <th class="px-3 py-2.5 text-right">Sudah Masuk</th>
+                <th class="px-3 py-2.5 w-28">Qty Terima (PCE)</th>
+                <th class="px-3 py-2.5 w-44">Lokator Gudang WIP</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${dets.map(function (d) {
+                const sisa = Math.max(0, Number(d.Qty_Packinglist || 0) - Number(d.Qty_Aktual_Bongkar || 0));
+                return `
+                  <tr data-wip-unld-row="${esc(d.PL_Detail_ID)}">
+                    <td class="px-3 py-2">
+                      <div class="font-mono-data font-bold">${esc(d.Kode_Barang)}</div>
+                      <div class="text-[11px] text-on-surface-variant">${esc(d.Deskripsi)}${d.Nama_Mandarin ? ' • ' + esc(d.Nama_Mandarin) : ''}</div>
+                    </td>
+                    <td class="px-3 py-2">
+                      <div class="font-mono-data text-[11px]">${esc(d.No_PO_Internal || '-')} • ${esc(d.Warna || '-')}</div>
+                      <div class="mt-0.5 space-x-1">${kemasanPill(d.Kemasan)} ${remarkPill(d.Remark)}</div>
+                    </td>
+                    <td class="px-3 py-2 font-mono-data text-right font-bold">${num(d.Qty_Packinglist)}</td>
+                    <td class="px-3 py-2 font-mono-data text-right text-emerald-700 font-bold">${num(d.Qty_Aktual_Bongkar)}</td>
+                    <td class="px-3 py-2">
+                      <input type="number" min="0" step="any" value="${sisa}" class="wip-unld-qty w-full h-9 rounded-lg border-border-structural font-mono-data font-bold text-xs" />
+                    </td>
+                    <td class="px-3 py-2">
+                      <select class="wip-unld-lok w-full h-9 rounded-lg border-border-structural font-mono-data text-xs">
+                        ${wipLoks.map(function (l) { return `<option value="${esc(l.Kode_Lokator)}" ${sameKey(l.Kode_Lokator, 'WIP-SEW') ? 'selected' : ''}>${esc(l.Kode_Lokator)} — ${esc(l.Rak_Baris || l.Nama_Zona)}</option>`; }).join('')}
+                      </select>
+                    </td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer">
+          <input id="wipValForceDone" type="checkbox" class="rounded border-border-structural text-secondary-container" />
+          <span>Tandai Packinglist Solo <strong>Selesai</strong> meskipun ada selisih qty.</span>
+        </label>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-border-table">
+          <button type="button" onclick="WMSApp.closeModal()" class="h-10 px-4 rounded-lg border border-border-structural text-xs font-bold">Batal</button>
+          <button id="btnConfirmPlSolo" type="submit" class="h-10 px-5 rounded-lg bg-semantic-emerald hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[18px]">check_circle</span>Validasi &amp; Gabung ke Stok WIP Sewing
+          </button>
+        </div>
+      </form>
+    `, 'max-w-5xl');
+  }
+
+  async function submitValidatePlSolo(e, noPl) {
+    e.preventDefault();
+    const lines = [];
+    document.querySelectorAll('[data-wip-unld-row]').forEach(function (tr) {
+      const q = Number(tr.querySelector('.wip-unld-qty').value || 0);
+      if (q > 0) {
+        lines.push({
+          PL_Detail_ID: tr.getAttribute('data-wip-unld-row'),
+          Qty_Aktual_Input: q,
+          Kode_Lokator_Tujuan: tr.querySelector('.wip-unld-lok').value
+        });
+      }
+    });
+    if (!lines.length) { global.WMSApp.toast('Isi minimal 1 Qty Terima (> 0).', 'warning'); return; }
+    const btn = document.getElementById('btnConfirmPlSolo');
+    if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
+    const res = await global.WMSApi.call('wip.plSolo.validate', {
+      No_Packinglist: noPl,
+      Nama_Pengirim: document.getElementById('wipValPengirim').value.trim(),
+      Nama_Penerima: document.getElementById('wipValPenerima').value.trim(),
+      forceComplete: document.getElementById('wipValForceDone').checked,
+      lines: lines
+    });
+    if (!res.success) {
+      global.WMSApp.toast(res.message || 'Gagal validasi Packinglist Solo.', 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Validasi & Gabung ke Stok WIP Sewing'; }
+      return;
+    }
+    global.WMSApp.closeModal();
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(false);
+    render();
+  }
+
+  function openPlSoloDetail(noPl) {
+    const wip = getWipState();
+    const hdr = (wip.plHeaders || []).find(function (h) { return sameKey(h.No_Packinglist, noPl); });
+    const dets = (wip.plDetails || []).filter(function (d) { return sameKey(d.No_Packinglist, noPl); });
+    if (!hdr) return;
+    const showPrice = canSeePrice();
+
+    global.WMSApp.openModal(`
+      <div class="px-5 py-4 bg-primary-container text-white flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="font-bold text-sm font-mono-data">Detail Packinglist Solo: ${esc(hdr.No_Packinglist)}</h3>
+          <p class="text-[11px] text-slate-300">Tanggal: ${esc(String(hdr.Tgl_Packinglist || '').slice(0, 10))} • PO: ${esc(hdr.No_PO_Internal || '-')} • Status: ${esc(hdr.Status_Bongkar)}</p>
+        </div>
+        <button onclick="WMSApp.closeModal()" class="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="overflow-x-auto border border-border-table rounded-xl">
+          <table class="wms-table w-full text-left text-xs">
+            <thead>
+              <tr>
+                <th class="px-3 py-2">Kode &amp; Komponen</th>
+                <th class="px-3 py-2">PO / Brand</th>
+                <th class="px-3 py-2">Warna / Mandarin</th>
+                <th class="px-3 py-2">Kemasan / Remark</th>
+                <th class="px-3 py-2 text-right">Qty PL</th>
+                <th class="px-3 py-2 text-right">Aktual</th>
+                ${showPrice ? '<th class="px-3 py-2 text-right">Harga</th><th class="px-3 py-2 text-right">Subtotal</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${dets.map(function (d) {
+                return `<tr>
+                  <td class="px-3 py-2"><div class="font-mono-data font-bold">${esc(d.Kode_Barang)}</div><div class="text-[11px] text-slate-500">${esc(d.Deskripsi)}</div></td>
+                  <td class="px-3 py-2"><div class="font-mono-data">${esc(d.No_PO_Internal || '-')}</div><div class="text-[11px] text-slate-500">${esc(d.Brand || '-')}</div></td>
+                  <td class="px-3 py-2"><div>${esc(d.Warna || '-')}</div><div class="text-[11px] text-slate-500">${esc(d.Nama_Mandarin || '-')}</div></td>
+                  <td class="px-3 py-2 space-x-1">${kemasanPill(d.Kemasan)} ${remarkPill(d.Remark)}</td>
+                  <td class="px-3 py-2 font-mono-data text-right font-bold">${num(d.Qty_Packinglist)} PCE</td>
+                  <td class="px-3 py-2 font-mono-data text-right font-bold text-emerald-700">${num(d.Qty_Aktual_Bongkar)} PCE</td>
+                  ${showPrice ? `<td class="px-3 py-2 font-mono-data text-right">${rp(d.Harga_Satuan, hdr.Mata_Uang)}</td><td class="px-3 py-2 font-mono-data text-right font-bold">${rp(d.Subtotal_Harga, hdr.Mata_Uang)}</td>` : ''}
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button onclick="WMSViewsWip.printDocPlSolo('${esc(hdr.No_Packinglist)}')" class="h-9 px-4 rounded-lg bg-primary-container text-white font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">print</span>Cetak Packinglist Solo</button>
+          <button onclick="WMSApp.closeModal()" class="h-9 px-4 rounded-lg border border-border-structural text-xs font-bold">Tutup</button>
+        </div>
+      </div>
+    `, 'max-w-5xl');
+  }
+
+  // ==========================================================================
+  // TAB 3: MASUK SEWING LINE 1 & LINE 2 (TANDA TERIMA PENGIRIM & PENERIMA)
+  // ==========================================================================
+  function renderTabMasuk() {
+    const wip = getWipState();
+    const wipLoks = getWipLocators('Baik');
+    const historyRows = (wip.masuk || []).filter(function (m) {
+      if (_masukFilter.sumber && !sameKey(m.Sumber_Masuk, _masukFilter.sumber)) return false;
+      if (_masukFilter.q) {
+        const hay = [m.No_Terima, m.Sumber_Masuk, m.No_Packinglist, m.Nama_Pengirim, m.Nama_Penerima, m.Kode_Barang, m.Deskripsi, m.No_PO_Internal, m.Brand, m.Warna, m.Nama_Mandarin].join(' ').toLowerCase();
+        if (hay.indexOf(_masukFilter.q.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+
+    return `
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex gap-1.5 bg-slate-200 p-1 rounded-xl">
+            <button onclick="WMSViewsWip.setMasukSub('form')" class="h-9 px-4 rounded-lg text-xs font-bold ${_masukSub === 'form' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Tanda Terima Baru (Line 1 &amp; 2)</button>
+            <button onclick="WMSViewsWip.setMasukSub('history')" class="h-9 px-4 rounded-lg text-xs font-bold ${_masukSub === 'history' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Riwayat Semua Pemasukan WIP (${(wip.masuk || []).length})</button>
+          </div>
+          <div class="text-xs text-on-surface-variant">Pemasukan dari <strong>Pabrik Solo</strong> silakan gunakan tab <button onclick="WMSViewsWip.setTab('pl_solo')" class="text-secondary-container font-bold underline">Packinglist Solo</button>.</div>
+        </div>
+
+        ${_lastMasukReceipt && _masukSub === 'form' ? `
+          <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-3">
+            <div class="text-xs text-emerald-950">
+              <div class="font-bold">✅ Tanda Terima ${esc(_lastMasukReceipt.No_Terima)} berhasil masuk ke Gudang WIP Sewing!</div>
+              <div class="text-[11px]">Dari <strong>${esc(_lastMasukReceipt.Sumber_Masuk)}</strong> • Pengirim: ${esc(_lastMasukReceipt.Nama_Pengirim)} → Penerima: ${esc(_lastMasukReceipt.Nama_Penerima)}</div>
+            </div>
+            <button onclick="WMSViewsWip.printTandaTerima('${esc(_lastMasukReceipt.No_Terima)}')" class="h-9 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[16px]">print</span>Cetak Tanda Terima (A4)
+            </button>
+          </div>` : ''}
+
+        ${_masukSub === 'form' ? `
+          <form onsubmit="WMSViewsWip.submitMasukDirect(event)" class="wms-card p-5 space-y-4 border-t-4 border-t-semantic-emerald">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-on-surface">Form Tanda Terima Masuk WIP Sewing (Tanpa Packinglist / Harga)</h3>
+                <p class="text-xs text-on-surface-variant">Cukup catat asal line, siapa yang mengirim, dan siapa yang menerima. Stok langsung masuk &amp; bersatu di Lokator Gudang WIP Sewing.</p>
+              </div>
+            </div>
+
+            <!-- Pilihan Sumber Sewing Line 1 / Line 2 -->
+            <div class="grid grid-cols-2 gap-3">
+              ${SUMBER_DIRECT.map(function (src) {
+                const act = _masukForm.sumber === src;
+                return `
+                  <button type="button" onclick="WMSViewsWip.setMasukField('sumber','${src}')" class="p-3.5 rounded-xl border-2 text-left transition-all flex items-center gap-3 ${act ? 'border-emerald-600 bg-emerald-50/70 shadow-sm' : 'border-border-table bg-white hover:bg-slate-50'}">
+                    <span class="w-10 h-10 rounded-lg flex items-center justify-center ${act ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}"><span class="material-symbols-outlined">content_cut</span></span>
+                    <div>
+                      <div class="text-xs font-extrabold text-on-surface">${src}</div>
+                      <div class="text-[11px] text-on-surface-variant">Tanda terima langsung ke Gudang WIP</div>
+                    </div>
+                  </button>`;
+              }).join('')}
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold mb-1">Yang Mengirim (Sewing) *</label>
+                <input required value="${esc(_masukForm.pengirim)}" oninput="WMSViewsWip.setMasukField('pengirim',this.value,true)" placeholder="Nama pengirim dari Sewing..." class="w-full h-10 rounded-lg border-border-structural text-xs" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold mb-1">Yang Menerima (Gudang WIP) *</label>
+                <input required value="${esc(_masukForm.penerima)}" oninput="WMSViewsWip.setMasukField('penerima',this.value,true)" placeholder="Nama penerima Gudang WIP..." class="w-full h-10 rounded-lg border-border-structural text-xs" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold mb-1">Lokator Gudang WIP Sewing *</label>
+                <select onchange="WMSViewsWip.setMasukField('lokTujuan',this.value,true)" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs">
+                  ${wipLoks.map(function (l) { return `<option value="${esc(l.Kode_Lokator)}" ${sameKey(_masukForm.lokTujuan, l.Kode_Lokator) ? 'selected' : ''}>${esc(l.Kode_Lokator)} — ${esc(l.Rak_Baris || l.Nama_Zona)}</option>`; }).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold mb-1">Catatan (Opsional)</label>
+                <input value="${esc(_masukForm.catatan)}" oninput="WMSViewsWip.setMasukField('catatan',this.value,true)" placeholder="Shift 1 / Keterangan..." class="w-full h-10 rounded-lg border-border-structural text-xs" />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-2 border-t border-border-table">
+              <div class="text-xs font-bold text-on-surface">Daftar Komponen WIP Sewing yang Diserahkan</div>
+              <button type="button" onclick="WMSViewsWip.addMasukRow()" class="h-8 px-3 rounded-lg bg-primary-container text-white font-bold text-[11px]">+ Tambah Baris Komponen</button>
+            </div>
+
+            <div class="overflow-x-auto border border-border-table rounded-xl">
+              <table class="wms-table w-full text-left text-[11px]">
+                <thead>
+                  <tr>
+                    <th class="px-2 py-2">Kode Barang *</th>
+                    <th class="px-2 py-2">Deskripsi Komponen *</th>
+                    <th class="px-2 py-2">PO Internal</th>
+                    <th class="px-2 py-2">Brand</th>
+                    <th class="px-2 py-2">Warna</th>
+                    <th class="px-2 py-2">Nama Mandarin</th>
+                    <th class="px-2 py-2 w-20">Kemasan</th>
+                    <th class="px-2 py-2 w-24">Remark</th>
+                    <th class="px-2 py-2 w-24">QTY (PCE) *</th>
+                    <th class="px-2 py-2 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${_masukItems.map(function (it, idx) {
+                    return `
+                      <tr>
+                        <td class="p-1.5"><input required value="${esc(it.Kode_Barang)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Kode_Barang',this.value)" placeholder="WIP-BB-002" class="w-28 h-8 rounded border-border-structural font-mono-data text-[11px]" /></td>
+                        <td class="p-1.5"><input required list="wipKomponenList" value="${esc(it.Deskripsi)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Deskripsi',this.value)" placeholder="Body Atas / Body Bawah / Sensowei" class="w-40 h-8 rounded border-border-structural text-[11px]" /></td>
+                        <td class="p-1.5"><input list="wipPoList" value="${esc(it.No_PO_Internal)}" onchange="WMSViewsWip.updateMasukCell(${idx},'No_PO_Internal',this.value)" placeholder="PO Internal" class="w-28 h-8 rounded border-border-structural font-mono-data text-[11px]" /></td>
+                        <td class="p-1.5"><input value="${esc(it.Brand)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Brand',this.value)" placeholder="Brand" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
+                        <td class="p-1.5"><input value="${esc(it.Warna)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Warna',this.value)" placeholder="Warna" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
+                        <td class="p-1.5"><input value="${esc(it.Nama_Mandarin)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Nama_Mandarin',this.value)" placeholder="中文名" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
+                        <td class="p-1.5">
+                          <select onchange="WMSViewsWip.updateMasukCell(${idx},'Kemasan',this.value)" class="w-16 h-8 rounded border-border-structural font-mono-data text-[11px]">
+                            <option value="BE" ${it.Kemasan !== 'PK' ? 'selected' : ''}>BE</option>
+                            <option value="PK" ${it.Kemasan === 'PK' ? 'selected' : ''}>PK</option>
+                          </select>
+                        </td>
+                        <td class="p-1.5">
+                          <select onchange="WMSViewsWip.updateMasukCell(${idx},'Remark',this.value)" class="w-24 h-8 rounded border-border-structural text-[11px]">
+                            <option value="Bulk" ${it.Remark !== 'Allowance' ? 'selected' : ''}>Bulk</option>
+                            <option value="Allowance" ${it.Remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
+                          </select>
+                        </td>
+                        <td class="p-1.5"><input required type="number" min="1" step="any" value="${esc(it.Qty_Masuk)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Qty_Masuk',this.value)" placeholder="0" class="w-24 h-8 rounded border-border-structural font-mono-data font-bold text-[11px]" /></td>
+                        <td class="p-1 text-center"><button type="button" onclick="WMSViewsWip.removeMasukRow(${idx})" class="text-slate-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">delete</span></button></td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+              <button id="btnSubmitWipMasuk" type="submit" class="h-11 px-6 rounded-lg bg-semantic-emerald hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm">
+                <span class="material-symbols-outlined text-[18px]">check_circle</span>Simpan Tanda Terima &amp; Masukkan ke Stok WIP
+              </button>
+            </div>
+          </form>
+        ` : `
+          <div class="space-y-3">
+            <div class="wms-card p-3 flex flex-wrap gap-2 items-center">
+              <input id="wipMasukSearch" type="text" value="${esc(_masukFilter.q)}" oninput="WMSViewsWip.setMasukFilter('q',this.value)" placeholder="Cari No. Terima / Pengirim / Penerima / Kode / Komponen / PO..." class="flex-1 min-w-[200px] h-10 rounded-lg border-border-structural text-xs" />
+              <select onchange="WMSViewsWip.setMasukFilter('sumber',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+                <option value="">Semua Sumber Masuk</option>
+                <option value="Sewing Line 1" ${_masukFilter.sumber === 'Sewing Line 1' ? 'selected' : ''}>Sewing Line 1</option>
+                <option value="Sewing Line 2" ${_masukFilter.sumber === 'Sewing Line 2' ? 'selected' : ''}>Sewing Line 2</option>
+                <option value="Pabrik Solo" ${_masukFilter.sumber === 'Pabrik Solo' ? 'selected' : ''}>Pabrik Solo (PL Solo)</option>
+              </select>
+              <button onclick="WMSViewsWip.exportData('masuk','xlsx')" class="h-10 px-3.5 rounded-lg border border-emerald-600 text-emerald-700 font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">table_view</span>Excel</button>
+            </div>
+
+            <div class="wms-card overflow-x-auto">
+              <table class="wms-table w-full text-left text-xs">
+                <thead>
+                  <tr>
+                    <th class="px-3 py-2.5">No. Terima &amp; Tgl</th>
+                    <th class="px-3 py-2.5">Sumber Masuk</th>
+                    <th class="px-3 py-2.5">Pengirim → Penerima</th>
+                    <th class="px-3 py-2.5">Kode &amp; Komponen</th>
+                    <th class="px-3 py-2.5">PO / Brand / Warna</th>
+                    <th class="px-3 py-2.5">Kemasan / Remark</th>
+                    <th class="px-3 py-2.5 text-right">Qty (PCE)</th>
+                    <th class="px-3 py-2.5 text-right">Tanda Terima</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${historyRows.map(function (m) {
+                    const srcCls = m.Sumber_Masuk === 'Pabrik Solo' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800';
+                    return `<tr>
+                      <td class="px-3 py-2.5 whitespace-nowrap"><div class="font-mono-data font-bold">${esc(m.No_Terima)}</div><div class="text-[10px] text-slate-500">${esc(String(m.Tanggal_Masuk || '').slice(0, 16).replace('T', ' '))}</div></td>
+                      <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${srcCls}">${esc(m.Sumber_Masuk)}</span>${m.No_Packinglist && m.No_Packinglist !== '-' ? `<div class="font-mono-data text-[10px] text-slate-500 mt-0.5">${esc(m.No_Packinglist)}</div>` : ''}</td>
+                      <td class="px-3 py-2.5 text-[11px]"><div><strong>Kirim:</strong> ${esc(m.Nama_Pengirim || '-')}</div><div><strong>Terima:</strong> ${esc(m.Nama_Penerima || '-')}</div></td>
+                      <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(m.Kode_Barang)}</div><div class="text-[11px] text-on-surface-variant">${esc(m.Deskripsi)}${m.Nama_Mandarin ? ' • ' + esc(m.Nama_Mandarin) : ''}</div></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data font-bold">${esc(m.No_PO_Internal || '-')}</div><div>${esc(m.Brand || '-')} • ${esc(m.Warna || '-')}</div></td>
+                      <td class="px-3 py-2.5 space-x-1">${kemasanPill(m.Kemasan)} ${remarkPill(m.Remark)}</td>
+                      <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-emerald-700">+${num(m.Qty_Masuk)} PCE</td>
+                      <td class="px-3 py-2.5 text-right"><button onclick="WMSViewsWip.printTandaTerima('${esc(m.No_Terima)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold inline-flex items-center gap-1"><span class="material-symbols-outlined text-[15px]">print</span>Cetak</button></td>
+                    </tr>`;
+                  }).join('') || '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Belum ada riwayat pemasukan WIP Sewing.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `}
+      </div>`;
+  }
+
+  function setMasukSub(s) { _masukSub = s; render(); }
+  function setMasukField(k, v, noRender) { _masukForm[k] = v; if (!noRender) render(); }
+  function setMasukFilter(k, v) {
+    _masukFilter[k] = v;
+    render();
+    if (k === 'q') {
+      const el = document.getElementById('wipMasukSearch');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+    }
+  }
+  function addMasukRow() {
+    const last = _masukItems[_masukItems.length - 1] || {};
+    _masukItems.push(makeEmptyItem(last.No_PO_Internal, last.Brand));
+    render();
+  }
+  function removeMasukRow(idx) {
+    if (_masukItems.length <= 1) return;
+    _masukItems.splice(idx, 1);
+    render();
+  }
+  function updateMasukCell(idx, k, v) {
+    if (!_masukItems[idx]) return;
+    _masukItems[idx][k] = v;
+    if (k === 'No_PO_Internal') {
+      const br = findBrandByPo(v);
+      if (br && !_masukItems[idx].Brand) {
+        _masukItems[idx].Brand = br;
+        render();
+      }
+    }
+  }
+  async function submitMasukDirect(e) {
+    e.preventDefault();
+    if (!_masukForm.pengirim.trim() || !_masukForm.penerima.trim()) {
+      global.WMSApp.toast('Nama pengirim dan nama penerima wajib diisi.', 'warning');
+      return;
+    }
+    const btn = document.getElementById('btnSubmitWipMasuk');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+    const res = await global.WMSApi.call('wip.masuk.create', {
+      Sumber_Masuk: _masukForm.sumber,
+      Nama_Pengirim: _masukForm.pengirim.trim(),
+      Nama_Penerima: _masukForm.penerima.trim(),
+      Kode_Lokator_Tujuan: _masukForm.lokTujuan || 'WIP-SEW',
+      Catatan: _masukForm.catatan.trim(),
+      items: _masukItems
+    });
+    if (!res.success) {
+      global.WMSApp.toast(res.message || 'Gagal menyimpan tanda terima.', 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Simpan Tanda Terima & Masukkan ke Stok WIP'; }
+      return;
+    }
+    _lastMasukReceipt = res.data;
+    _masukItems = [makeEmptyItem()];
+    _masukForm.catatan = '';
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(false);
+    render();
+  }
+
+  // ==========================================================================
+  // TAB 4: KELUAR WIP SEWING KE PERAKITAN 1, 2, 3, 5, 6
+  // ==========================================================================
+  function renderTabKeluar(stokBaik) {
+    const wip = getWipState();
+    const owner = isOwner();
+    const pos = Array.from(new Set(stokBaik.map(function (s) { return s.No_PO_Internal; }))).filter(Boolean);
+
+    const pickerLots = stokBaik.filter(function (s) {
+      if (_keluarPicker.po && !sameKey(s.No_PO_Internal, _keluarPicker.po)) return false;
+      if (_keluarPicker.q) {
+        const hay = [s.Kode_Lokator, s.Kode_Barang, s.Deskripsi, s.Nama_Mandarin, s.No_PO_Internal, s.Brand, s.Warna, s.Kemasan, s.Remark].join(' ').toLowerCase();
+        if (hay.indexOf(_keluarPicker.q.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+
+    const histRows = (wip.keluar || []).filter(function (k) {
+      if (_keluarFilter.tujuan && !sameKey(k.Tujuan_Perakitan, _keluarFilter.tujuan)) return false;
+      if (_keluarFilter.q) {
+        const hay = [k.No_Slip_Keluar, k.Tujuan_Perakitan, k.Nama_Peminta, k.Nama_Penyiap, k.Kode_Barang, k.Deskripsi, k.No_PO_Internal, k.Brand, k.Warna, k.Nama_Mandarin].join(' ').toLowerCase();
+        if (hay.indexOf(_keluarFilter.q.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+
+    return `
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex gap-1.5 bg-slate-200 p-1 rounded-xl">
+            <button onclick="WMSViewsWip.setKeluarSub('form')" class="h-9 px-4 rounded-lg text-xs font-bold ${_keluarSub === 'form' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Form Keluar ke Perakitan</button>
+            <button onclick="WMSViewsWip.setKeluarSub('history')" class="h-9 px-4 rounded-lg text-xs font-bold ${_keluarSub === 'history' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Riwayat Keluar WIP (${(wip.keluar || []).length})</button>
+          </div>
+        </div>
+
+        ${_lastKeluarSlip && _keluarSub === 'form' ? `
+          <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-300 flex flex-wrap items-center justify-between gap-3">
+            <div class="text-xs text-sky-950">
+              <div class="font-bold">✅ Slip Pengeluaran WIP ${esc(_lastKeluarSlip.No_Slip_Keluar)} berhasil dikirim ke ${esc(_lastKeluarSlip.Tujuan_Perakitan)}!</div>
+              <div class="text-[11px]">Peminta: ${esc(_lastKeluarSlip.Nama_Peminta)} • Penyiap: ${esc(_lastKeluarSlip.Nama_Penyiap)}</div>
+            </div>
+            <button onclick="WMSViewsWip.printSlipKeluar('${esc(_lastKeluarSlip.No_Slip_Keluar)}')" class="h-9 px-4 rounded-lg bg-primary-container text-white font-bold text-xs flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[16px]">print</span>Cetak Slip Keluar WIP (A4)
+            </button>
+          </div>` : ''}
+
+        ${_keluarSub === 'form' ? `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Panel Kiri: Pilih Stok dari Lokator Gudang WIP Sewing -->
+            <div class="lg:col-span-7 wms-card p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-on-surface">1. Pilih Komponen dari Gudang WIP Sewing (Kondisi Baik)</h3>
+                <span class="text-[11px] font-mono-data text-slate-500">${pickerLots.length} lot tersedia</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input id="wipKeluarPickQ" type="text" value="${esc(_keluarPicker.q)}" oninput="WMSViewsWip.setKeluarPicker('q',this.value)" placeholder="Cari Kode / Body Atas / Sensowei / Warna..." class="sm:col-span-2 h-9 rounded-lg border-border-structural text-xs" />
+                <select onchange="WMSViewsWip.setKeluarPicker('po',this.value)" class="h-9 rounded-lg border-border-structural font-mono-data text-xs">
+                  <option value="">Semua PO</option>
+                  ${pos.map(function (p) { return `<option value="${esc(p)}" ${_keluarPicker.po === p ? 'selected' : ''}>${esc(p)}</option>`; }).join('')}
+                </select>
+              </div>
+              <div class="max-h-[430px] overflow-y-auto divide-y divide-border-table border border-border-table rounded-xl">
+                ${pickerLots.map(function (lot) {
+                  const inCart = _keluarCart.some(function (c) { return sameKey(c.ID_WIP_Stok, lot.ID_WIP_Stok); });
+                  return `
+                    <div class="p-3 flex items-center justify-between gap-2 hover:bg-slate-50">
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="font-mono-data font-bold text-xs text-on-surface">${esc(lot.Kode_Barang)}</span>
+                          <span class="text-xs font-semibold text-on-surface">${esc(lot.Deskripsi)}</span>
+                          ${kemasanPill(lot.Kemasan)}
+                          ${remarkPill(lot.Remark)}
+                        </div>
+                        <div class="text-[11px] text-on-surface-variant mt-0.5">
+                          <span class="font-mono-data font-bold">${esc(lot.Kode_Lokator)}</span> • PO: <span class="font-mono-data">${esc(lot.No_PO_Internal || '-')}</span> • ${esc(lot.Brand || '-')} • <strong>${esc(lot.Warna || '-')}</strong>${lot.Nama_Mandarin ? ' (' + esc(lot.Nama_Mandarin) + ')' : ''}
+                        </div>
+                      </div>
+                      <div class="text-right shrink-0 flex items-center gap-2">
+                        <div class="font-mono-data font-extrabold text-xs text-emerald-700">${num(lot.Qty_Saldo)} PCE</div>
+                        <button type="button" onclick="WMSViewsWip.addLotToKeluarCart('${esc(lot.ID_WIP_Stok)}')" class="h-8 px-2.5 rounded-lg text-[11px] font-bold ${inCart ? 'bg-emerald-100 text-emerald-800' : 'bg-secondary-container hover:bg-safety-orange-hover text-white'}">${inCart ? '✓ Dipilih' : '+ Pilih'}</button>
+                      </div>
+                    </div>`;
+                }).join('') || '<div class="p-6 text-center text-xs text-slate-400">Tidak ada stok WIP kondisi Baik yang cocok.</div>'}
+              </div>
+            </div>
+
+            <!-- Panel Kanan: Tujuan Perakitan & Keranjang Pengeluaran -->
+            <form onsubmit="WMSViewsWip.submitKeluar(event)" class="lg:col-span-5 wms-card p-4 space-y-3 border-t-4 border-t-secondary-container">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-on-surface">2. Tujuan Perakitan &amp; Daftar Keluar</h3>
+
+              <div>
+                <label class="block text-[11px] font-bold mb-1.5">Tujuan Unit Perakitan *</label>
+                <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                  ${PERAKITAN_LIST.map(function (p) {
+                    const act = _keluarForm.tujuan === p;
+                    return `<button type="button" onclick="WMSViewsWip.setKeluarField('tujuan','${p}')" class="h-9 px-2 rounded-lg text-[11px] font-bold border transition-all ${act ? 'bg-primary-container text-white border-primary-container' : 'bg-white border-border-structural text-on-surface hover:bg-slate-50'}">${p.replace('Perakitan ', 'Prk ')}</button>`;
+                  }).join('')}
+                </div>
+                <div class="text-[11px] text-sky-800 font-bold mt-1">Tujuan terpilih: ${esc(_keluarForm.tujuan)}</div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-bold mb-1">Nama Peminta (Perakitan) *</label>
+                  <input required value="${esc(_keluarForm.peminta)}" oninput="WMSViewsWip.setKeluarField('peminta',this.value,true)" placeholder="Leader / Operator Perakitan" class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold mb-1">Nama Penyiap (Gudang WIP) *</label>
+                  <input required value="${esc(_keluarForm.penyiap)}" oninput="WMSViewsWip.setKeluarField('penyiap',this.value,true)" placeholder="Admin Gudang WIP" class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold mb-1">Catatan</label>
+                <input value="${esc(_keluarForm.catatan)}" oninput="WMSViewsWip.setKeluarField('catatan',this.value,true)" placeholder="Shift / Keterangan..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
+              </div>
+
+              <div class="border-t border-border-table pt-2.5 space-y-2">
+                <div class="flex items-center justify-between text-xs font-bold">
+                  <span>Keranjang Keluar (${_keluarCart.length} item)</span>
+                  ${_keluarCart.length ? `<button type="button" onclick="WMSViewsWip.clearKeluarCart()" class="text-[11px] text-red-600 hover:underline">Kosongkan</button>` : ''}
+                </div>
+                <div class="max-h-60 overflow-y-auto space-y-2">
+                  ${_keluarCart.map(function (c, idx) {
+                    return `
+                      <div class="p-2.5 rounded-lg bg-slate-50 border border-border-table flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="font-mono-data font-bold text-xs truncate">${esc(c.Kode_Barang)} — ${esc(c.Deskripsi)}</div>
+                          <div class="text-[10px] text-slate-500">${esc(c.No_PO_Internal || '-')} • ${esc(c.Warna || '-')} • ${esc(c.Kemasan)} • Saldo: ${num(c.Max_Saldo)} PCE</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <input type="number" required min="1" max="${c.Max_Saldo}" step="any" value="${esc(c.Qty_Keluar)}" oninput="WMSViewsWip.updateKeluarCartQty(${idx},this.value)" class="w-20 h-8 rounded border-border-structural font-mono-data font-bold text-xs" />
+                          <span class="text-[10px] font-bold text-slate-500">PCE</span>
+                          <button type="button" onclick="WMSViewsWip.removeKeluarCart(${idx})" class="text-slate-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">close</span></button>
+                        </div>
+                      </div>`;
+                  }).join('') || '<div class="p-4 rounded-lg border border-dashed border-border-structural text-center text-xs text-slate-400">Klik "+ Pilih" pada komponen di panel kiri.</div>'}
+                </div>
+              </div>
+
+              <button id="btnSubmitWipKeluar" type="submit" ${_keluarCart.length ? '' : 'disabled style="opacity:.5"'} class="w-full h-11 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center justify-center gap-1.5">
+                <span class="material-symbols-outlined text-[18px]">local_shipping</span>Kirim ke ${esc(_keluarForm.tujuan)}
+              </button>
+            </form>
+          </div>
+        ` : `
+          <div class="space-y-3">
+            <div class="wms-card p-3 flex flex-wrap gap-2 items-center">
+              <input id="wipKeluarSearch" type="text" value="${esc(_keluarFilter.q)}" oninput="WMSViewsWip.setKeluarFilter('q',this.value)" placeholder="Cari No. Slip / Peminta / Kode / Komponen / PO / Warna..." class="flex-1 min-w-[200px] h-10 rounded-lg border-border-structural text-xs" />
+              <select onchange="WMSViewsWip.setKeluarFilter('tujuan',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+                <option value="">Semua Perakitan</option>
+                ${PERAKITAN_LIST.map(function (p) { return `<option value="${p}" ${_keluarFilter.tujuan === p ? 'selected' : ''}>${p}</option>`; }).join('')}
+              </select>
+              <button onclick="WMSViewsWip.exportData('keluar','xlsx')" class="h-10 px-3.5 rounded-lg border border-emerald-600 text-emerald-700 font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">table_view</span>Excel</button>
+            </div>
+
+            <div class="wms-card overflow-x-auto">
+              <table class="wms-table w-full text-left text-xs">
+                <thead>
+                  <tr>
+                    <th class="px-3 py-2.5">No. Slip &amp; Tanggal</th>
+                    <th class="px-3 py-2.5">Tujuan Perakitan</th>
+                    <th class="px-3 py-2.5">Peminta / Penyiap</th>
+                    <th class="px-3 py-2.5">Kode &amp; Komponen</th>
+                    <th class="px-3 py-2.5">PO / Warna / Kemasan</th>
+                    <th class="px-3 py-2.5 text-right">Qty Keluar</th>
+                    <th class="px-3 py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${histRows.map(function (k) {
+                    return `<tr>
+                      <td class="px-3 py-2.5 whitespace-nowrap"><div class="font-mono-data font-bold">${esc(k.No_Slip_Keluar)}</div><div class="text-[10px] text-slate-500">${esc(String(k.Tanggal_Keluar || '').slice(0, 16).replace('T', ' '))}</div></td>
+                      <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">${esc(k.Tujuan_Perakitan)}</span></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div><strong>Minta:</strong> ${esc(k.Nama_Peminta)}</div><div><strong>Siap:</strong> ${esc(k.Nama_Penyiap)}</div></td>
+                      <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(k.Kode_Barang)}</div><div class="text-[11px] text-on-surface-variant">${esc(k.Deskripsi)}${k.Nama_Mandarin ? ' • ' + esc(k.Nama_Mandarin) : ''}</div></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(k.No_PO_Internal || '-')} • ${esc(k.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(k.Kemasan)} ${remarkPill(k.Remark)}</div></td>
+                      <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-secondary-container">-${num(k.Qty_Keluar)} PCE</td>
+                      <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+                        <button onclick="WMSViewsWip.printSlipKeluar('${esc(k.No_Slip_Keluar)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold">Slip</button>
+                        ${owner ? `<button onclick="WMSViewsWip.cancelKeluar('${esc(k.No_Slip_Keluar)}','${esc(k.ID_WIP_Stok)}')" class="h-8 px-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-[11px] font-bold">Cancel</button>` : ''}
+                      </td>
+                    </tr>`;
+                  }).join('') || '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Belum ada riwayat pengeluaran WIP Sewing.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `}
+      </div>`;
+  }
+
+  function setKeluarSub(s) { _keluarSub = s; render(); }
+  function setKeluarField(k, v, noRender) { _keluarForm[k] = v; if (!noRender) render(); }
+  function setKeluarPicker(k, v) {
+    _keluarPicker[k] = v;
+    render();
+    if (k === 'q') {
+      const el = document.getElementById('wipKeluarPickQ');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+    }
+  }
+  function setKeluarFilter(k, v) {
+    _keluarFilter[k] = v;
+    render();
+    if (k === 'q') {
+      const el = document.getElementById('wipKeluarSearch');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+    }
+  }
+  function addLotToKeluarCart(lotId) {
+    const lot = (getWipState().stok || []).find(function (s) { return sameKey(s.ID_WIP_Stok, lotId); });
+    if (!lot || Number(lot.Qty_Saldo || 0) <= 0) return;
+    if (_keluarCart.some(function (c) { return sameKey(c.ID_WIP_Stok, lot.ID_WIP_Stok); })) {
+      global.WMSApp.toast('Lot ini sudah ada di keranjang keluar.', 'info');
+      return;
+    }
+    _keluarCart.push({
+      ID_WIP_Stok: lot.ID_WIP_Stok,
+      Kode_Barang: lot.Kode_Barang,
+      Deskripsi: lot.Deskripsi,
+      No_PO_Internal: lot.No_PO_Internal,
+      Warna: lot.Warna,
+      Kemasan: lot.Kemasan || 'BE',
+      Max_Saldo: Number(lot.Qty_Saldo || 0),
+      Qty_Keluar: Number(lot.Qty_Saldo || 0)
+    });
+    render();
+  }
+  function updateKeluarCartQty(idx, val) {
+    if (_keluarCart[idx]) _keluarCart[idx].Qty_Keluar = val;
+  }
+  function removeKeluarCart(idx) { _keluarCart.splice(idx, 1); render(); }
+  function clearKeluarCart() { _keluarCart = []; render(); }
+
+  async function submitKeluar(e) {
+    e.preventDefault();
+    if (!_keluarCart.length) { global.WMSApp.toast('Pilih minimal 1 lot WIP terlebih dahulu.', 'warning'); return; }
+    for (let i = 0; i < _keluarCart.length; i++) {
+      const c = _keluarCart[i];
+      const q = Number(c.Qty_Keluar || 0);
+      if (q <= 0 || q > c.Max_Saldo) {
+        global.WMSApp.toast('Qty keluar untuk ' + c.Kode_Barang + ' harus antara 1 s/d ' + c.Max_Saldo + ' PCE.', 'warning');
+        return;
+      }
+    }
+    const btn = document.getElementById('btnSubmitWipKeluar');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+    const res = await global.WMSApi.call('wip.keluar.create', {
+      Tujuan_Perakitan: _keluarForm.tujuan,
+      Nama_Peminta: _keluarForm.peminta.trim(),
+      Nama_Penyiap: _keluarForm.penyiap.trim(),
+      Catatan: _keluarForm.catatan.trim(),
+      items: _keluarCart.map(function (c) { return { ID_WIP_Stok: c.ID_WIP_Stok, Qty_Keluar: Number(c.Qty_Keluar) }; })
+    });
+    if (!res.success) {
+      global.WMSApp.toast(res.message || 'Gagal menyimpan pengeluaran WIP.', 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Kirim ke ' + _keluarForm.tujuan; }
+      return;
+    }
+    _lastKeluarSlip = res.data;
+    _keluarCart = [];
+    _keluarForm.catatan = '';
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(false);
+    render();
+  }
+
+  async function cancelKeluar(noSlip, idStok) {
+    const alasan = prompt('Masukkan alasan pembatalan slip keluar WIP ' + noSlip + ':');
+    if (!alasan || !alasan.trim()) return;
+    const res = await global.WMSApi.call('wip.keluar.cancel', { No_Slip_Keluar: noSlip, ID_WIP_Stok: idStok, Alasan: alasan.trim() });
+    if (!res.success) { global.WMSApp.toast(res.message, 'error'); return; }
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(false);
+    render();
+  }
+
+  // ==========================================================================
+  // TAB 5: RETUR WIP SEWING (2 ARAH: PERAKITAN->WIP & WIP->SEWING/SOLO)
+  // ==========================================================================
+  function renderTabRetur(activeStok) {
+    const wip = getWipState();
+    const wipLoks = getWipLocators(_returFormIn.kondisi);
+    const recentOutForUnit = (wip.keluar || []).filter(function (k) {
+      return sameKey(k.Tujuan_Perakitan, _returFormIn.unit);
+    }).slice(0, 15);
+
+    const lotCandidatesOut = activeStok.filter(function (s) {
+      if (_returLotFilter.kondisi && !sameKey(s.Kondisi || 'Baik', _returLotFilter.kondisi)) return false;
+      if (_returLotFilter.q) {
+        const hay = [s.Kode_Lokator, s.Kode_Barang, s.Deskripsi, s.No_PO_Internal, s.Brand, s.Warna, s.Nama_Mandarin].join(' ').toLowerCase();
+        if (hay.indexOf(_returLotFilter.q.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+    const selectedLotOut = activeStok.find(function (s) { return sameKey(s.ID_WIP_Stok, _returFormOut.idStok); }) || null;
+
+    const histRows = (wip.retur || []).filter(function (r) {
+      if (_returFilter.arah && r.Arah_Retur !== _returFilter.arah) return false;
+      if (_returFilter.kondisi && !sameKey(r.Kondisi_Barang, _returFilter.kondisi)) return false;
+      if (_returFilter.q) {
+        const hay = [r.No_Retur, r.Unit_Terkait, r.Nama_Pengirim, r.Nama_Penerima, r.Kode_Barang, r.Deskripsi, r.No_PO_Internal, r.Warna, r.Alasan_Retur].join(' ').toLowerCase();
+        if (hay.indexOf(_returFilter.q.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+
+    return `
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex gap-1.5 bg-slate-200 p-1 rounded-xl">
+            <button onclick="WMSViewsWip.setReturSub('form')" class="h-9 px-4 rounded-lg text-xs font-bold ${_returSub === 'form' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Input Retur WIP Sewing</button>
+            <button onclick="WMSViewsWip.setReturSub('history')" class="h-9 px-4 rounded-lg text-xs font-bold ${_returSub === 'history' ? 'bg-primary-container text-white' : 'text-on-surface-variant'}">Riwayat Retur (${(wip.retur || []).length})</button>
+          </div>
+        </div>
+
+        ${_returSub === 'form' ? `
+          <!-- Pilih Arah Retur -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <button type="button" onclick="WMSViewsWip.setReturArah('Perakitan_Ke_WIP')" class="p-4 rounded-xl border-2 text-left transition-all flex items-center gap-3 ${_returArah === 'Perakitan_Ke_WIP' ? 'border-secondary-container bg-orange-50/70 shadow-sm' : 'border-border-table bg-white hover:bg-slate-50'}">
+              <span class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${_returArah === 'Perakitan_Ke_WIP' ? 'bg-secondary-container text-white' : 'bg-slate-100 text-slate-600'}"><span class="material-symbols-outlined">keyboard_return</span></span>
+              <div>
+                <div class="text-xs font-extrabold text-on-surface">Retur dari Perakitan → Gudang WIP Sewing</div>
+                <div class="text-[11px] text-on-surface-variant mt-0.5">Dari Perakitan 1, 2, 3, 5, 6 kembali ke Gudang WIP (Kondisi <strong>Baik</strong> atau <strong>Rijek</strong>) — Menambah stok WIP</div>
+              </div>
+            </button>
+
+            <button type="button" onclick="WMSViewsWip.setReturArah('WIP_Ke_Sewing')" class="p-4 rounded-xl border-2 text-left transition-all flex items-center gap-3 ${_returArah === 'WIP_Ke_Sewing' ? 'border-primary-container bg-slate-100/90 shadow-sm' : 'border-border-table bg-white hover:bg-slate-50'}">
+              <span class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${_returArah === 'WIP_Ke_Sewing' ? 'bg-primary-container text-white' : 'bg-slate-100 text-slate-600'}"><span class="material-symbols-outlined">redo</span></span>
+              <div>
+                <div class="text-xs font-extrabold text-on-surface">Retur dari Gudang WIP → Sewing Line 1 / Line 2 / Pabrik Solo</div>
+                <div class="text-[11px] text-on-surface-variant mt-0.5">Kembalikan komponen dari Gudang WIP Sewing untuk repair/retur — Mengurangi saldo WIP</div>
+              </div>
+            </button>
+          </div>
+
+          ${_returArah === 'Perakitan_Ke_WIP' ? `
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <!-- Panel Referensi Keluar Perakitan (1 klik autofill) -->
+              <div class="lg:col-span-5 wms-card p-4 space-y-3">
+                <div class="text-xs font-bold uppercase tracking-wider text-on-surface">Isi Cepat dari Riwayat Keluar ${esc(_returFormIn.unit)}</div>
+                <p class="text-[11px] text-on-surface-variant">Klik salah satu riwayat di bawah untuk otomatis mengisi atribut komponen, atau ketik langsung di form kanan.</p>
+                <div class="max-h-80 overflow-y-auto divide-y divide-border-table border border-border-table rounded-xl">
+                  ${recentOutForUnit.map(function (k, idx) {
+                    return `
+                      <button type="button" onclick="WMSViewsWip.fillReturInFromKeluar('${esc(k.No_Slip_Keluar)}','${esc(k.ID_WIP_Stok)}')" class="w-full p-2.5 text-left hover:bg-orange-50 transition-colors">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="font-mono-data font-bold text-xs">${esc(k.Kode_Barang)} — ${esc(k.Deskripsi)}</span>
+                          <span class="font-mono-data text-[11px] font-bold text-sky-700">${num(k.Qty_Keluar)} PCE</span>
+                        </div>
+                        <div class="text-[10px] text-slate-500 mt-0.5">${esc(k.No_Slip_Keluar)} • PO: ${esc(k.No_PO_Internal || '-')} • ${esc(k.Warna || '-')} • ${esc(k.Kemasan)}/${esc(k.Remark)}</div>
+                      </button>`;
+                  }).join('') || '<div class="p-5 text-center text-xs text-slate-400">Belum ada riwayat pengeluaran ke ' + esc(_returFormIn.unit) + '. Silakan isi form di samping secara manual.</div>'}
+                </div>
+              </div>
+
+              <!-- Form Retur Perakitan -> Gudang WIP Sewing -->
+              <form onsubmit="WMSViewsWip.submitReturIn(event)" class="lg:col-span-7 wms-card p-5 space-y-3.5 border-t-4 border-t-secondary-container">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Asal Unit Perakitan *</label>
+                    <select onchange="WMSViewsWip.setReturInField('unit',this.value)" class="w-full h-10 rounded-lg border-border-structural text-xs font-bold">
+                      ${PERAKITAN_LIST.map(function (p) { return `<option value="${p}" ${_returFormIn.unit === p ? 'selected' : ''}>${p}</option>`; }).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Kondisi Barang Retur *</label>
+                    <div class="grid grid-cols-2 gap-2">
+                      <button type="button" onclick="WMSViewsWip.setReturInKondisi('Baik')" class="h-10 rounded-lg border-2 font-bold text-xs ${_returFormIn.kondisi === 'Baik' ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-border-structural bg-white text-slate-600'}">✓ Baik</button>
+                      <button type="button" onclick="WMSViewsWip.setReturInKondisi('Rijek')" class="h-10 rounded-lg border-2 font-bold text-xs ${_returFormIn.kondisi === 'Rijek' ? 'border-red-600 bg-red-50 text-red-800' : 'border-border-structural bg-white text-slate-600'}">✕ Rijek</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Lokator Tujuan WIP *</label>
+                    <select onchange="WMSViewsWip.setReturInField('lokTujuan',this.value,true)" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs">
+                      ${wipLoks.map(function (l) { return `<option value="${esc(l.Kode_Lokator)}" ${sameKey(_returFormIn.lokTujuan, l.Kode_Lokator) ? 'selected' : ''}>${esc(l.Kode_Lokator)} — ${esc(l.Rak_Baris || l.Nama_Zona)}</option>`; }).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Yang Mengembalikan (Perakitan) *</label>
+                    <input required value="${esc(_returFormIn.pengirim)}" oninput="WMSViewsWip.setReturInField('pengirim',this.value,true)" placeholder="Nama pengembali..." class="w-full h-10 rounded-lg border-border-structural text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Yang Menerima (Gudang WIP) *</label>
+                    <input required value="${esc(_returFormIn.penerima)}" oninput="WMSViewsWip.setReturInField('penerima',this.value,true)" placeholder="Admin Gudang WIP..." class="w-full h-10 rounded-lg border-border-structural text-xs" />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-border-table">
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Kode Barang *</label>
+                    <input required value="${esc(_returFormIn.kode)}" oninput="WMSViewsWip.setReturInField('kode',this.value,true)" placeholder="WIP-BA-001" class="w-full h-9 rounded-lg border-border-structural font-mono-data text-xs" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-[11px] font-bold mb-1">Deskripsi Komponen *</label>
+                    <input required list="wipKomponenList" value="${esc(_returFormIn.deskripsi)}" oninput="WMSViewsWip.setReturInField('deskripsi',this.value,true)" placeholder="Body Atas / Body Bawah / Sensowei" class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">QTY Retur (PCE) *</label>
+                    <input required type="number" min="1" step="any" value="${esc(_returFormIn.qty)}" oninput="WMSViewsWip.setReturInField('qty',this.value,true)" placeholder="0" class="w-full h-9 rounded-lg border-border-structural font-mono-data font-bold text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">PO Internal</label>
+                    <input list="wipPoList" value="${esc(_returFormIn.po)}" onchange="WMSViewsWip.setReturInPo(this.value)" class="w-full h-9 rounded-lg border-border-structural font-mono-data text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Brand</label>
+                    <input value="${esc(_returFormIn.brand)}" oninput="WMSViewsWip.setReturInField('brand',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Warna</label>
+                    <input value="${esc(_returFormIn.warna)}" oninput="WMSViewsWip.setReturInField('warna',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Nama Mandarin</label>
+                    <input value="${esc(_returFormIn.mandarin)}" oninput="WMSViewsWip.setReturInField('mandarin',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Kemasan</label>
+                    <select onchange="WMSViewsWip.setReturInField('kemasan',this.value,true)" class="w-full h-9 rounded-lg border-border-structural font-mono-data text-xs">
+                      <option value="BE" ${_returFormIn.kemasan !== 'PK' ? 'selected' : ''}>BE</option>
+                      <option value="PK" ${_returFormIn.kemasan === 'PK' ? 'selected' : ''}>PK</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Remark</label>
+                    <select onchange="WMSViewsWip.setReturInField('remark',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs">
+                      <option value="Bulk" ${_returFormIn.remark !== 'Allowance' ? 'selected' : ''}>Bulk</option>
+                      <option value="Allowance" ${_returFormIn.remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
+                    </select>
+                  </div>
+                  <div class="col-span-2">
+                    <label class="block text-[11px] font-bold mb-1">Alasan Retur *</label>
+                    <input required value="${esc(_returFormIn.alasan)}" oninput="WMSViewsWip.setReturInField('alasan',this.value,true)" placeholder="Misal: Sisa produksi / Jahitan lepas..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                  </div>
+                </div>
+
+                <div class="flex justify-end pt-2">
+                  <button id="btnSubmitReturIn" type="submit" class="h-11 px-6 rounded-lg bg-secondary-container hover:bg-safety-orange-hover text-white font-bold text-xs flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[18px]">assignment_return</span>Simpan Retur dari ${esc(_returFormIn.unit)} (${esc(_returFormIn.kondisi)})
+                  </button>
+                </div>
+              </form>
+            </div>
+          ` : `
+            <!-- ARAH 2: GUDANG WIP SEWING -> SEWING LINE 1 / LINE 2 / PABRIK SOLO -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div class="lg:col-span-7 wms-card p-4 space-y-3">
+                <div class="text-xs font-bold uppercase tracking-wider text-on-surface">1. Pilih Lot dari Gudang WIP Sewing yang Akan Diretur</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input id="wipReturOutQ" type="text" value="${esc(_returLotFilter.q)}" oninput="WMSViewsWip.setReturLotFilter('q',this.value)" placeholder="Cari Kode / Komponen / PO / Warna..." class="sm:col-span-2 h-9 rounded-lg border-border-structural text-xs" />
+                  <select onchange="WMSViewsWip.setReturLotFilter('kondisi',this.value)" class="h-9 rounded-lg border-border-structural text-xs">
+                    <option value="">Semua Kondisi</option>
+                    <option value="Rijek" ${_returLotFilter.kondisi === 'Rijek' ? 'selected' : ''}>Khusus Rijek</option>
+                    <option value="Baik" ${_returLotFilter.kondisi === 'Baik' ? 'selected' : ''}>Khusus Baik</option>
+                  </select>
+                </div>
+                <div class="max-h-96 overflow-y-auto divide-y divide-border-table border border-border-table rounded-xl">
+                  ${lotCandidatesOut.map(function (lot) {
+                    const sel = sameKey(_returFormOut.idStok, lot.ID_WIP_Stok);
+                    return `
+                      <button type="button" onclick="WMSViewsWip.selectReturOutLot('${esc(lot.ID_WIP_Stok)}')" class="w-full p-3 text-left flex items-center justify-between gap-2 transition-colors ${sel ? 'bg-orange-50 border-l-4 border-l-secondary-container' : 'hover:bg-slate-50'}">
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="font-mono-data font-bold text-xs">${esc(lot.Kode_Barang)}</span>
+                            <span class="text-xs font-semibold">${esc(lot.Deskripsi)}</span>
+                            ${kondisiPill(lot.Kondisi)}
+                            ${kemasanPill(lot.Kemasan)}
+                          </div>
+                          <div class="text-[11px] text-slate-500 mt-0.5">${esc(lot.Kode_Lokator)} • PO: ${esc(lot.No_PO_Internal || '-')} • ${esc(lot.Warna || '-')} • Sumber: ${esc(lot.Sumber_Terakhir || '-')}</div>
+                        </div>
+                        <div class="font-mono-data font-extrabold text-xs text-on-surface shrink-0">${num(lot.Qty_Saldo)} PCE</div>
+                      </button>`;
+                  }).join('') || '<div class="p-6 text-center text-xs text-slate-400">Tidak ada stok WIP tersedia.</div>'}
+                </div>
+              </div>
+
+              <form onsubmit="WMSViewsWip.submitReturOut(event)" class="lg:col-span-5 wms-card p-5 space-y-3.5 border-t-4 border-t-primary-container">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-on-surface">2. Tujuan Retur (Sewing Line / Pabrik Solo)</h3>
+
+                <div>
+                  <label class="block text-[11px] font-bold mb-1.5">Tujuan Pengembalian *</label>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    ${RETUR_SEWING_LIST.map(function (u) {
+                      const act = _returFormOut.unit === u;
+                      return `<button type="button" onclick="WMSViewsWip.setReturOutField('unit','${u}')" class="h-10 px-2 rounded-lg text-[11px] font-bold border ${act ? 'bg-primary-container text-white border-primary-container' : 'bg-white border-border-structural text-on-surface hover:bg-slate-50'}">${u}</button>`;
+                    }).join('')}
+                  </div>
+                </div>
+
+                ${selectedLotOut ? `
+                  <div class="p-3 rounded-xl bg-slate-50 border border-border-table text-xs space-y-1">
+                    <div class="flex items-center justify-between">
+                      <span class="font-mono-data font-bold">${esc(selectedLotOut.Kode_Barang)} — ${esc(selectedLotOut.Deskripsi)}</span>
+                      ${kondisiPill(selectedLotOut.Kondisi)}
+                    </div>
+                    <div class="text-[11px] text-slate-600">Lokator: <strong>${esc(selectedLotOut.Kode_Lokator)}</strong> • PO: ${esc(selectedLotOut.No_PO_Internal || '-')} • Warna: ${esc(selectedLotOut.Warna || '-')}</div>
+                    <div class="font-mono-data font-extrabold text-emerald-700">Saldo Tersedia: ${num(selectedLotOut.Qty_Saldo)} PCE</div>
+                  </div>
+                ` : '<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">Pilih lot stok di panel kiri terlebih dahulu.</div>'}
+
+                <div>
+                  <label class="block text-[11px] font-bold mb-1">QTY Retur (PCE) *</label>
+                  <input required type="number" min="1" max="${selectedLotOut ? selectedLotOut.Qty_Saldo : ''}" step="any" value="${esc(_returFormOut.qty)}" oninput="WMSViewsWip.setReturOutField('qty',this.value,true)" placeholder="Masukkan jumlah PCE" class="w-full h-10 rounded-lg border-border-structural font-mono-data font-bold text-xs" />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Pengirim (Gudang WIP) *</label>
+                    <input required value="${esc(_returFormOut.pengirim)}" oninput="WMSViewsWip.setReturOutField('pengirim',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Penerima (${esc(_returFormOut.unit)}) *</label>
+                    <input required value="${esc(_returFormOut.penerima)}" oninput="WMSViewsWip.setReturOutField('penerima',this.value,true)" placeholder="Nama penerima..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-bold mb-1">Alasan Retur *</label>
+                  <input required value="${esc(_returFormOut.alasan)}" oninput="WMSViewsWip.setReturOutField('alasan',this.value,true)" placeholder="Misal: Repair jahitan / Klaim rijek ke Solo..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                </div>
+
+                <button id="btnSubmitReturOut" type="submit" ${selectedLotOut ? '' : 'disabled style="opacity:.5"'} class="w-full h-11 rounded-lg bg-primary-container hover:bg-inverse-surface text-white font-bold text-xs flex items-center justify-center gap-1.5">
+                  <span class="material-symbols-outlined text-[18px]">redo</span>Kirim Retur ke ${esc(_returFormOut.unit)}
+                </button>
+              </form>
+            </div>
+          `}
+        ` : `
+          <!-- Riwayat Retur WIP Sewing -->
+          <div class="space-y-3">
+            <div class="wms-card p-3 flex flex-wrap gap-2 items-center">
+              <input id="wipReturSearch" type="text" value="${esc(_returFilter.q)}" oninput="WMSViewsWip.setReturFilter('q',this.value)" placeholder="Cari No. Retur / Unit / Pengirim / Kode / Komponen / Alasan..." class="flex-1 min-w-[200px] h-10 rounded-lg border-border-structural text-xs" />
+              <select onchange="WMSViewsWip.setReturFilter('arah',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+                <option value="">Semua Arah Retur</option>
+                <option value="Perakitan_Ke_WIP" ${_returFilter.arah === 'Perakitan_Ke_WIP' ? 'selected' : ''}>Perakitan → Gudang WIP</option>
+                <option value="WIP_Ke_Sewing" ${_returFilter.arah === 'WIP_Ke_Sewing' ? 'selected' : ''}>Gudang WIP → Sewing / Solo</option>
+              </select>
+              <select onchange="WMSViewsWip.setReturFilter('kondisi',this.value)" class="h-10 rounded-lg border-border-structural text-xs">
+                <option value="">Semua Kondisi</option>
+                <option value="Baik" ${_returFilter.kondisi === 'Baik' ? 'selected' : ''}>Baik</option>
+                <option value="Rijek" ${_returFilter.kondisi === 'Rijek' ? 'selected' : ''}>Rijek</option>
+              </select>
+              <button onclick="WMSViewsWip.exportData('retur','xlsx')" class="h-10 px-3.5 rounded-lg border border-emerald-600 text-emerald-700 font-bold text-xs flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">table_view</span>Excel</button>
+            </div>
+
+            <div class="wms-card overflow-x-auto">
+              <table class="wms-table w-full text-left text-xs">
+                <thead>
+                  <tr>
+                    <th class="px-3 py-2.5">No. Retur &amp; Tgl</th>
+                    <th class="px-3 py-2.5">Arah &amp; Unit</th>
+                    <th class="px-3 py-2.5">Kondisi</th>
+                    <th class="px-3 py-2.5">Pengirim → Penerima</th>
+                    <th class="px-3 py-2.5">Kode &amp; Komponen</th>
+                    <th class="px-3 py-2.5">PO / Warna / Kemasan</th>
+                    <th class="px-3 py-2.5 text-right">Qty Retur</th>
+                    <th class="px-3 py-2.5">Alasan</th>
+                    <th class="px-3 py-2.5 text-right">Cetak</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${histRows.map(function (r) {
+                    const isIn = r.Arah_Retur === 'Perakitan_Ke_WIP';
+                    return `<tr>
+                      <td class="px-3 py-2.5 whitespace-nowrap"><div class="font-mono-data font-bold">${esc(r.No_Retur)}</div><div class="text-[10px] text-slate-500">${esc(String(r.Tanggal_Retur || '').slice(0, 16).replace('T', ' '))}</div></td>
+                      <td class="px-3 py-2.5">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isIn ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'}">${isIn ? 'Perakitan → WIP' : 'WIP → Sewing/Solo'}</span>
+                        <div class="text-[11px] font-bold mt-0.5">${esc(r.Unit_Terkait)} <span class="font-mono-data font-normal text-slate-500">(${esc(r.Kode_Lokator)})</span></div>
+                      </td>
+                      <td class="px-3 py-2.5">${kondisiPill(r.Kondisi_Barang)}</td>
+                      <td class="px-3 py-2.5 text-[11px]"><div><strong>Kirim:</strong> ${esc(r.Nama_Pengirim)}</div><div><strong>Terima:</strong> ${esc(r.Nama_Penerima)}</div></td>
+                      <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(r.Kode_Barang)}</div><div class="text-[11px] text-slate-500">${esc(r.Deskripsi)}</div></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(r.No_PO_Internal || '-')} • ${esc(r.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(r.Kemasan)} ${remarkPill(r.Remark)}</div></td>
+                      <td class="px-3 py-2.5 font-mono-data text-right font-extrabold ${isIn ? 'text-emerald-700' : 'text-red-700'}">${isIn ? '+' : '-'}${num(r.Qty_Retur)} PCE</td>
+                      <td class="px-3 py-2.5 text-[11px] max-w-[180px]">${esc(r.Alasan_Retur || '-')}</td>
+                      <td class="px-3 py-2.5 text-right"><button onclick="WMSViewsWip.printBuktiRetur('${esc(r.No_Retur)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold">Bukti</button></td>
+                    </tr>`;
+                  }).join('') || '<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Belum ada riwayat retur WIP Sewing.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `}
+      </div>`;
+  }
+
+  function setReturSub(s) { _returSub = s; render(); }
+  function setReturArah(a) { _returArah = a; render(); }
+  function setReturInField(k, v, noRender) { _returFormIn[k] = v; if (!noRender) render(); }
+  function setReturInKondisi(kond) {
+    _returFormIn.kondisi = kond;
+    _returFormIn.lokTujuan = kond === 'Rijek' ? 'WIP-SEW-RJ' : 'WIP-SEW';
+    render();
+  }
+  function setReturInPo(poVal) {
+    _returFormIn.po = poVal;
+    const br = findBrandByPo(poVal);
+    if (br && !_returFormIn.brand) _returFormIn.brand = br;
+    render();
+  }
+  function fillReturInFromKeluar(noSlip, idStok) {
+    const k = (getWipState().keluar || []).find(function (x) { return sameKey(x.No_Slip_Keluar, noSlip) && sameKey(x.ID_WIP_Stok, idStok); });
+    if (!k) return;
+    _returFormIn.kode = k.Kode_Barang || '';
+    _returFormIn.deskripsi = k.Deskripsi || '';
+    _returFormIn.po = k.No_PO_Internal || '';
+    _returFormIn.brand = k.Brand || '';
+    _returFormIn.warna = k.Warna || '';
+    _returFormIn.mandarin = k.Nama_Mandarin || '';
+    _returFormIn.kemasan = k.Kemasan || 'BE';
+    _returFormIn.remark = k.Remark || 'Bulk';
+    _returFormIn.pengirim = _returFormIn.pengirim || k.Nama_Peminta || '';
+    render();
+    global.WMSApp.toast('Data komponen diisi dari slip ' + noSlip, 'info');
+  }
+  function setReturOutField(k, v, noRender) { _returFormOut[k] = v; if (!noRender) render(); }
+  function selectReturOutLot(lotId) {
+    _returFormOut.idStok = lotId;
+    const lot = (getWipState().stok || []).find(function (s) { return sameKey(s.ID_WIP_Stok, lotId); });
+    if (lot) _returFormOut.qty = String(lot.Qty_Saldo || '');
+    render();
+  }
+  function setReturLotFilter(k, v) {
+    _returLotFilter[k] = v;
+    render();
+    if (k === 'q') {
+      const el = document.getElementById('wipReturOutQ');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+    }
+  }
+  function setReturFilter(k, v) {
+    _returFilter[k] = v;
+    render();
+    if (k === 'q') {
+      const el = document.getElementById('wipReturSearch');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
+    }
+  }
+
+  async function submitReturIn(e) {
+    e.preventDefault();
+    const btn = document.getElementById('btnSubmitReturIn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+    const res = await global.WMSApi.call('wip.retur.create', {
+      Arah_Retur: 'Perakitan_Ke_WIP',
+      Unit_Terkait: _returFormIn.unit,
+      Kondisi_Barang: _returFormIn.kondisi,
+      Kode_Lokator: _returFormIn.lokTujuan,
+      Nama_Pengirim: _returFormIn.pengirim.trim(),
+      Nama_Penerima: _returFormIn.penerima.trim(),
+      Kode_Barang: _returFormIn.kode.trim(),
+      Deskripsi: _returFormIn.deskripsi.trim(),
+      No_PO_Internal: _returFormIn.po.trim(),
+      Brand: _returFormIn.brand.trim(),
+      Qty_Retur: Number(_returFormIn.qty || 0),
+      Kemasan: _returFormIn.kemasan,
+      Warna: _returFormIn.warna.trim(),
+      Nama_Mandarin: _returFormIn.mandarin.trim(),
+      Remark: _returFormIn.remark,
+      Alasan_Retur: _returFormIn.alasan.trim()
+    });
+    if (!res.success) {
+      global.WMSApp.toast(res.message || 'Gagal mencatat retur dari Perakitan.', 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Simpan Retur'; }
+      return;
+    }
+    _returFormIn.qty = '';
+    _returFormIn.alasan = '';
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(false);
+    render();
+  }
+
+  async function submitReturOut(e) {
+    e.preventDefault();
+    if (!_returFormOut.idStok) { global.WMSApp.toast('Pilih lot WIP yang akan diretur terlebih dahulu.', 'warning'); return; }
+    const btn = document.getElementById('btnSubmitReturOut');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+    const res = await global.WMSApi.call('wip.retur.create', {
+      Arah_Retur: 'WIP_Ke_Sewing',
+      Unit_Terkait: _returFormOut.unit,
+      ID_WIP_Stok: _returFormOut.idStok,
+      Nama_Pengirim: _returFormOut.pengirim.trim(),
+      Nama_Penerima: _returFormOut.penerima.trim(),
+      Qty_Retur: Number(_returFormOut.qty || 0),
+      Alasan_Retur: _returFormOut.alasan.trim()
+    });
+    if (!res.success) {
+      global.WMSApp.toast(res.message || 'Gagal mencatat retur ke Sewing/Solo.', 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Kirim Retur'; }
+      return;
+    }
+    _returFormOut.idStok = '';
+    _returFormOut.qty = '';
+    _returFormOut.alasan = '';
+    global.WMSApp.toast(res.message, 'success');
+    await global.WMSApp.refreshData(false);
+    render();
+  }
+
+  // ==========================================================================
+  // CETAK DOKUMEN A4 (TANDA TERIMA LINE 1/2, SLIP KELUAR, BUKTI RETUR, PL SOLO)
+  // ==========================================================================
+  function openPrintWindow(title, innerHtml) {
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (!win) { global.WMSApp.toast('Popup diblokir browser. Izinkan popup untuk mencetak.', 'warning'); return; }
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
+      <style>
+        body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:24px;font-size:12px}
+        h1{font-size:17px;margin:0 0 4px} .sub{color:#475569;font-size:11px;margin-bottom:14px}
+        .meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;padding:10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc}
+        table{width:100%;border-collapse:collapse;margin-top:8px}
+        th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;font-size:11px}
+        th{background:#0f172a;color:#fff} .r{text-align:right} .mono{font-family:Consolas,monospace}
+        .sigs{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:36px;text-align:center}
+        .sig-line{margin-top:52px;border-top:1px solid #334155;padding-top:4px;font-weight:bold}
+        @media print{.noprint{display:none}}
+      </style></head><body>
+      <div class="noprint" style="text-align:right;margin-bottom:12px"><button onclick="window.print()" style="padding:8px 16px;background:#131b2e;color:#fff;border:0;border-radius:6px;font-weight:bold;cursor:pointer">🖨️ Cetak / Simpan PDF</button></div>
+      ${innerHtml}
+      </body></html>`);
+    win.document.close();
+  }
+
+  function printTandaTerima(noTerima) {
+    const rows = (getWipState().masuk || []).filter(function (m) { return sameKey(m.No_Terima, noTerima); });
+    if (!rows.length) return;
+    const first = rows[0];
+    const totQty = rows.reduce(function (a, b) { return a + Number(b.Qty_Masuk || 0); }, 0);
+    const html = `
+      <h1>TANDA TERIMA MASUK GUDANG WIP SEWING</h1>
+      <div class="sub">WMS GUDANG — DIHAO MATERIAL CONTROL</div>
+      <div class="meta">
+        <div><strong>No. Tanda Terima:</strong> <span class="mono">${esc(first.No_Terima)}</span></div>
+        <div><strong>Tanggal:</strong> ${esc(String(first.Tanggal_Masuk || '').slice(0, 16).replace('T', ' '))}</div>
+        <div><strong>Sumber Masuk:</strong> ${esc(first.Sumber_Masuk)} ${first.No_Packinglist && first.No_Packinglist !== '-' ? '(PL: ' + esc(first.No_Packinglist) + ')' : ''}</div>
+        <div><strong>Lokator Tujuan:</strong> <span class="mono">${esc(first.Kode_Lokator_Tujuan)}</span></div>
+      </div>
+      <table>
+        <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi Komponen</th><th>Nama Mandarin</th><th>PO Internal</th><th>Brand</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th></tr></thead>
+        <tbody>
+          ${rows.map(function (r, i) {
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}</td><td>${esc(r.Nama_Mandarin || '-')}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Masuk)}</strong></td></tr>`;
+          }).join('')}
+          <tr><td colspan="9" class="r"><strong>TOTAL DITERIMA</strong></td><td class="r mono"><strong>${num(totQty)} PCE</strong></td></tr>
+        </tbody>
+      </table>
+      <div class="sigs">
+        <div><div>Yang Mengirim (${esc(first.Sumber_Masuk)})</div><div class="sig-line">${esc(first.Nama_Pengirim || '....................')}</div></div>
+        <div><div>Yang Menerima (Gudang WIP Sewing)</div><div class="sig-line">${esc(first.Nama_Penerima || '....................')}</div></div>
+      </div>`;
+    openPrintWindow('Tanda Terima ' + noTerima, html);
+  }
+
+  function printSlipKeluar(noSlip) {
+    const rows = (getWipState().keluar || []).filter(function (k) { return sameKey(k.No_Slip_Keluar, noSlip); });
+    if (!rows.length) return;
+    const first = rows[0];
+    const totQty = rows.reduce(function (a, b) { return a + Number(b.Qty_Keluar || 0); }, 0);
+    const html = `
+      <h1>SLIP PENGELUARAN GUDANG WIP SEWING</h1>
+      <div class="sub">WMS GUDANG — DIHAO MATERIAL CONTROL</div>
+      <div class="meta">
+        <div><strong>No. Slip Keluar:</strong> <span class="mono">${esc(first.No_Slip_Keluar)}</span></div>
+        <div><strong>Tanggal:</strong> ${esc(String(first.Tanggal_Keluar || '').slice(0, 16).replace('T', ' '))}</div>
+        <div><strong>Tujuan Unit:</strong> <strong>${esc(first.Tujuan_Perakitan)}</strong></div>
+        <div><strong>Catatan:</strong> ${esc(first.Catatan || '-')}</div>
+      </div>
+      <table>
+        <thead><tr><th>No</th><th>Lokator</th><th>Kode Barang</th><th>Deskripsi Komponen</th><th>PO Internal</th><th>Brand</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th></tr></thead>
+        <tbody>
+          ${rows.map(function (r, i) {
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Lokator_Asal)}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Keluar)}</strong></td></tr>`;
+          }).join('')}
+          <tr><td colspan="9" class="r"><strong>TOTAL KELUAR</strong></td><td class="r mono"><strong>${num(totQty)} PCE</strong></td></tr>
+        </tbody>
+      </table>
+      <div class="sigs">
+        <div><div>Disiapkan Oleh (Gudang WIP Sewing)</div><div class="sig-line">${esc(first.Nama_Penyiap || '....................')}</div></div>
+        <div><div>Diterima Oleh (${esc(first.Tujuan_Perakitan)})</div><div class="sig-line">${esc(first.Nama_Peminta || '....................')}</div></div>
+      </div>`;
+    openPrintWindow('Slip Keluar WIP ' + noSlip, html);
+  }
+
+  function printBuktiRetur(noRetur) {
+    const r = (getWipState().retur || []).find(function (x) { return sameKey(x.No_Retur, noRetur); });
+    if (!r) return;
+    const isIn = r.Arah_Retur === 'Perakitan_Ke_WIP';
+    const html = `
+      <h1>BUKTI RETUR WIP SEWING</h1>
+      <div class="sub">${isIn ? 'RETUR DARI PERAKITAN KE GUDANG WIP SEWING' : 'RETUR DARI GUDANG WIP SEWING KE SEWING / PABRIK SOLO'}</div>
+      <div class="meta">
+        <div><strong>No. Retur:</strong> <span class="mono">${esc(r.No_Retur)}</span></div>
+        <div><strong>Tanggal:</strong> ${esc(String(r.Tanggal_Retur || '').slice(0, 16).replace('T', ' '))}</div>
+        <div><strong>${isIn ? 'Asal Perakitan' : 'Tujuan Retur'}:</strong> <strong>${esc(r.Unit_Terkait)}</strong></div>
+        <div><strong>Kondisi &amp; Lokator:</strong> ${esc(r.Kondisi_Barang)} (${esc(r.Kode_Lokator)})</div>
+      </div>
+      <table>
+        <thead><tr><th>Kode Barang</th><th>Deskripsi</th><th>PO Internal</th><th>Brand</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th><th>Alasan Retur</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Retur)}</strong></td><td>${esc(r.Alasan_Retur || '-')}</td></tr>
+        </tbody>
+      </table>
+      <div class="sigs">
+        <div><div>Yang Mengirim / Mengembalikan</div><div class="sig-line">${esc(r.Nama_Pengirim || '....................')}</div></div>
+        <div><div>Yang Menerima</div><div class="sig-line">${esc(r.Nama_Penerima || '....................')}</div></div>
+      </div>`;
+    openPrintWindow('Bukti Retur WIP ' + noRetur, html);
+  }
+
+  function printDocPlSolo(noPl) {
+    const wip = getWipState();
+    const hdr = (wip.plHeaders || []).find(function (h) { return sameKey(h.No_Packinglist, noPl); });
+    const dets = (wip.plDetails || []).filter(function (d) { return sameKey(d.No_Packinglist, noPl); });
+    if (!hdr) return;
+    const showPrice = canSeePrice();
+    const html = `
+      <h1>PACKINGLIST WIP SEWING — PABRIK SOLO</h1>
+      <div class="sub">WMS GUDANG — DIHAO MATERIAL CONTROL</div>
+      <div class="meta">
+        <div><strong>No. Packinglist:</strong> <span class="mono">${esc(hdr.No_Packinglist)}</span></div>
+        <div><strong>Tanggal PL:</strong> ${esc(String(hdr.Tgl_Packinglist || '').slice(0, 10))}</div>
+        <div><strong>PO Internal:</strong> <span class="mono">${esc(hdr.No_PO_Internal || '-')}</span></div>
+        <div><strong>Status Bongkar:</strong> ${esc(hdr.Status_Bongkar)}</div>
+      </div>
+      <table>
+        <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi</th><th>Mandarin</th><th>PO</th><th>Brand</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">Qty PL</th><th class="r">Aktual</th>${showPrice ? '<th class="r">Harga</th><th class="r">Subtotal</th>' : ''}</tr></thead>
+        <tbody>
+          ${dets.map(function (d, i) {
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(d.Kode_Barang)}</td><td>${esc(d.Deskripsi)}</td><td>${esc(d.Nama_Mandarin || '-')}</td><td class="mono">${esc(d.No_PO_Internal || '-')}</td><td>${esc(d.Brand || '-')}</td><td>${esc(d.Warna || '-')}</td><td class="mono">${esc(d.Kemasan)}</td><td>${esc(d.Remark)}</td><td class="r mono">${num(d.Qty_Packinglist)}</td><td class="r mono">${num(d.Qty_Aktual_Bongkar)}</td>${showPrice ? `<td class="r mono">${rp(d.Harga_Satuan, hdr.Mata_Uang)}</td><td class="r mono">${rp(d.Subtotal_Harga, hdr.Mata_Uang)}</td>` : ''}</tr>`;
+          }).join('')}
+        </tbody>
+      </table>`;
+    openPrintWindow('Packinglist Solo ' + noPl, html);
+  }
+
+  function exportData(kind, fmt) {
+    const wip = getWipState();
+    const tdy = new Date().toISOString().slice(0, 10);
+    let rows = [];
+    let name = 'WIP_Sewing_' + kind + '_' + tdy;
+    if (kind === 'stok') rows = getFilteredWipStok((wip.stok || []).filter(function (s) { return Number(s.Qty_Saldo || 0) > 0; }));
+    else if (kind === 'masuk') rows = wip.masuk || [];
+    else if (kind === 'keluar') rows = wip.keluar || [];
+    else if (kind === 'retur') rows = wip.retur || [];
+    if (global.DocEngineUI && global.DocEngineUI.exportRowsToFile) {
+      global.DocEngineUI.exportRowsToFile(rows, name, fmt || 'xlsx');
+    }
+  }
+
+  global.WMSViewsWip = {
+    render: render,
+    setTab: setTab,
+    setStokFilter: setStokFilter,
+    printLotBarcode: printLotBarcode,
+    quickKeluarLot: quickKeluarLot,
+    quickReturOutLot: quickReturOutLot,
+    setPlFilter: setPlFilter,
+    togglePlDone: togglePlDone,
+    openPlSoloFormModal: openPlSoloFormModal,
+    onPlHeaderPoChange: onPlHeaderPoChange,
+    addPlFormRow: addPlFormRow,
+    removePlFormRow: removePlFormRow,
+    updatePlFormCell: updatePlFormCell,
+    submitPlSoloForm: submitPlSoloForm,
+    downloadPlSoloTemplate: downloadPlSoloTemplate,
+    handlePlSoloUpload: handlePlSoloUpload,
+    openValidatePlSolo: openValidatePlSolo,
+    submitValidatePlSolo: submitValidatePlSolo,
+    openPlSoloDetail: openPlSoloDetail,
+    setMasukSub: setMasukSub,
+    setMasukField: setMasukField,
+    setMasukFilter: setMasukFilter,
+    addMasukRow: addMasukRow,
+    removeMasukRow: removeMasukRow,
+    updateMasukCell: updateMasukCell,
+    submitMasukDirect: submitMasukDirect,
+    setKeluarSub: setKeluarSub,
+    setKeluarField: setKeluarField,
+    setKeluarPicker: setKeluarPicker,
+    setKeluarFilter: setKeluarFilter,
+    addLotToKeluarCart: addLotToKeluarCart,
+    updateKeluarCartQty: updateKeluarCartQty,
+    removeKeluarCart: removeKeluarCart,
+    clearKeluarCart: clearKeluarCart,
+    submitKeluar: submitKeluar,
+    cancelKeluar: cancelKeluar,
+    setReturSub: setReturSub,
+    setReturArah: setReturArah,
+    setReturInField: setReturInField,
+    setReturInKondisi: setReturInKondisi,
+    setReturInPo: setReturInPo,
+    fillReturInFromKeluar: fillReturInFromKeluar,
+    setReturOutField: setReturOutField,
+    selectReturOutLot: selectReturOutLot,
+    setReturLotFilter: setReturLotFilter,
+    setReturFilter: setReturFilter,
+    submitReturIn: submitReturIn,
+    submitReturOut: submitReturOut,
+    printTandaTerima: printTandaTerima,
+    printSlipKeluar: printSlipKeluar,
+    printBuktiRetur: printBuktiRetur,
+    printDocPlSolo: printDocPlSolo,
+    exportData: exportData
+  };
+})(window);
