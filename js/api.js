@@ -1465,10 +1465,110 @@
         if (idx === -1) return { success: false, message: 'Transaksi keluar WIP tidak ditemukan.' };
         const row = db.wip.keluar[idx];
         const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === row.ID_WIP_Stok; });
-        if (lot) lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + Number(row.Qty_Keluar || 0);
+        if (lot) {
+          lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + Number(row.Qty_Keluar || 0);
+          lot.Jumlah_Kemasan = Number(lot.Jumlah_Kemasan || 0) + Number(row.Jumlah_Kemasan || 0);
+        }
         db.wip.keluar.splice(idx, 1);
         saveDemoDb(db);
         return { success: true, data: { No_Slip_Keluar: data.No_Slip_Keluar, restoredQty: row.Qty_Keluar }, message: 'Transaksi keluar WIP dibatalkan & saldo dikembalikan.' };
+      }
+
+      if (action === 'wip.keluar.update') {
+        if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit pengeluaran WIP.' };
+        const row = db.wip.keluar.find(function (r) { return r.No_Slip_Keluar === data.No_Slip_Keluar && r.ID_WIP_Stok === data.ID_WIP_Stok; });
+        if (!row) return { success: false, message: 'Transaksi keluar WIP tidak ditemukan.' };
+        const dQty = Number(data.Qty_Keluar) - Number(row.Qty_Keluar || 0);
+        const dKem = Number(data.Jumlah_Kemasan || 0) - Number(row.Jumlah_Kemasan || 0);
+        const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === data.ID_WIP_Stok; });
+        if (lot && Number(lot.Qty_Saldo || 0) - dQty < 0) return { success: false, message: 'Saldo stok WIP tidak cukup.' };
+        if (lot) {
+          lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) - dQty;
+          lot.Jumlah_Kemasan = Math.max(0, Number(lot.Jumlah_Kemasan || 0) - dKem);
+        }
+        const patch = {
+          Tanggal_Keluar: demoIso(data.Tanggal_Keluar),
+          Tujuan_Perakitan: data.Tujuan_Perakitan || row.Tujuan_Perakitan,
+          Nama_Peminta: data.Nama_Peminta || row.Nama_Peminta,
+          Nama_Penyiap: data.Nama_Penyiap || row.Nama_Penyiap,
+          Qty_Keluar: Number(data.Qty_Keluar),
+          Jumlah_Kemasan: Number(data.Jumlah_Kemasan || 0),
+          Catatan: data.Catatan !== undefined ? data.Catatan : row.Catatan
+        };
+        db.wip.keluar.forEach(function (k) {
+          if (k.No_Slip_Keluar !== data.No_Slip_Keluar) return;
+          if (k.ID_WIP_Stok === data.ID_WIP_Stok) Object.assign(k, patch);
+          else if (data.applyToAllSlip) {
+            k.Tanggal_Keluar = patch.Tanggal_Keluar;
+            k.Tujuan_Perakitan = patch.Tujuan_Perakitan;
+            k.Nama_Peminta = patch.Nama_Peminta;
+            k.Nama_Penyiap = patch.Nama_Penyiap;
+          }
+        });
+        saveDemoDb(db);
+        return { success: true, data: { No_Slip_Keluar: data.No_Slip_Keluar, ID_WIP_Stok: data.ID_WIP_Stok, patch: patch, updatedLot: lot || null }, message: 'Transaksi keluar WIP diperbarui.' };
+      }
+
+      if (action === 'wip.masuk.update') {
+        if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit pemasukan WIP.' };
+        const row = db.wip.masuk.find(function (r) { return r.No_Terima === data.No_Terima && r.ID_WIP_Stok === data.ID_WIP_Stok; });
+        if (!row) return { success: false, message: 'Transaksi masuk WIP tidak ditemukan.' };
+        const dQty = Number(data.Qty_Masuk) - Number(row.Qty_Masuk || 0);
+        const dKem = Number(data.Jumlah_Kemasan || 0) - Number(row.Jumlah_Kemasan || 0);
+        const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === data.ID_WIP_Stok; });
+        if (lot && Number(lot.Qty_Saldo || 0) + dQty < 0) return { success: false, message: 'Saldo stok WIP tidak cukup.' };
+        if (lot) {
+          lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + dQty;
+          lot.Jumlah_Kemasan = Math.max(0, Number(lot.Jumlah_Kemasan || 0) + dKem);
+        }
+        const patch = {
+          Tanggal_Masuk: demoIso(data.Tanggal_Masuk),
+          Sumber_Masuk: data.Sumber_Masuk || row.Sumber_Masuk,
+          Nama_Pengirim: data.Nama_Pengirim || row.Nama_Pengirim,
+          Nama_Penerima: data.Nama_Penerima || row.Nama_Penerima,
+          Qty_Masuk: Number(data.Qty_Masuk),
+          Jumlah_Kemasan: Number(data.Jumlah_Kemasan || 0),
+          Catatan: data.Catatan !== undefined ? data.Catatan : row.Catatan
+        };
+        Object.assign(row, patch);
+        saveDemoDb(db);
+        return { success: true, data: { No_Terima: data.No_Terima, ID_WIP_Stok: data.ID_WIP_Stok, patch: patch, updatedLot: lot || null }, message: 'Transaksi masuk WIP diperbarui.' };
+      }
+
+      if (action === 'wip.retur.update') {
+        if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit retur WIP.' };
+        const row = db.wip.retur.find(function (r) { return r.No_Retur === data.No_Retur; });
+        if (!row) return { success: false, message: 'Data retur WIP tidak ditemukan.' };
+        const isIn = row.Arah_Retur === 'Perakitan_Ke_WIP';
+        const dQty = Number(data.Qty_Retur) - Number(row.Qty_Retur || 0);
+        const dKem = Number(data.Jumlah_Kemasan || 0) - Number(row.Jumlah_Kemasan || 0);
+        const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === row.ID_WIP_Stok; });
+        if (lot && Number(lot.Qty_Saldo || 0) + (isIn ? dQty : -dQty) < 0) return { success: false, message: 'Saldo stok WIP tidak cukup.' };
+        if (lot) {
+          lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + (isIn ? dQty : -dQty);
+          lot.Jumlah_Kemasan = Math.max(0, Number(lot.Jumlah_Kemasan || 0) + (isIn ? dKem : -dKem));
+        }
+        const patch = {
+          Tanggal_Retur: demoIso(data.Tanggal_Retur),
+          Unit_Terkait: data.Unit_Terkait || row.Unit_Terkait,
+          Nama_Pengirim: data.Nama_Pengirim || row.Nama_Pengirim,
+          Nama_Penerima: data.Nama_Penerima || row.Nama_Penerima,
+          Qty_Retur: Number(data.Qty_Retur),
+          Jumlah_Kemasan: Number(data.Jumlah_Kemasan || 0),
+          Alasan_Retur: data.Alasan_Retur !== undefined ? data.Alasan_Retur : row.Alasan_Retur
+        };
+        Object.assign(row, patch);
+        saveDemoDb(db);
+        return { success: true, data: { No_Retur: data.No_Retur, patch: patch, updatedLot: lot || null }, message: 'Data retur WIP diperbarui.' };
+      }
+
+      if (action === 'wip.stok.update') {
+        if (user.role !== 'Owner') return { success: false, message: 'Hanya Owner yang dapat mengedit lot stok WIP.' };
+        const lot = db.wip.stok.find(function (s) { return s.ID_WIP_Stok === data.ID_WIP_Stok; });
+        if (!lot) return { success: false, message: 'Lot stok WIP tidak ditemukan.' };
+        Object.assign(lot, data, { Updated_At: new Date().toISOString() });
+        saveDemoDb(db);
+        return { success: true, data: lot, message: 'Lot stok WIP diperbarui.' };
       }
 
       if (action === 'wip.retur.create') {
