@@ -22,6 +22,7 @@
     'Body Atas', 'Body Bawah', 'Sensowei', 'Tutup Atas', 'Tutup Bawah',
     'Lining Dalam', 'Kantong Depan', 'Kantong Samping', 'Tali Handle', 'Panel Samping'
   ];
+  const SIZE_SUGGESTIONS = ['18"', '20"', '22"', '24"', '26"', '28"', '30"', '32"', 'S', 'M', 'L', 'XL'];
 
   // State UI Lokal (0ms switching tanpa hilang input)
   let _activeTab = 'stok'; // 'stok' | 'pl_solo' | 'masuk' | 'keluar' | 'retur'
@@ -50,7 +51,7 @@
   let _returLotFilter = { q: '', kondisi: '' };
   let _returFormIn = {
     unit: 'Perakitan 1', kondisi: 'Baik', lokTujuan: 'WIP-SEW',
-    pengirim: '', penerima: '', kode: '', deskripsi: '', po: '', brand: '',
+    pengirim: '', penerima: '', kode: '', deskripsi: '', po: '', brand: '', size: '',
     qty: '', kemasan: 'BE', warna: '', mandarin: '', remark: 'Bulk', alasan: ''
   };
   let _returFormOut = {
@@ -127,6 +128,7 @@
       Deskripsi: '',
       No_PO_Internal: defaultPo || '',
       Brand: defaultBrand || '',
+      Size: '',
       Qty_Masuk: '',
       Qty_Packinglist: '',
       Kemasan: 'BE',
@@ -141,6 +143,9 @@
     return `
       <datalist id="wipKomponenList">
         ${KOMPONEN_SUGGESTIONS.map(function (k) { return `<option value="${esc(k)}"></option>`; }).join('')}
+      </datalist>
+      <datalist id="wipSizeList">
+        ${SIZE_SUGGESTIONS.map(function (sz) { return `<option value="${esc(sz)}"></option>`; }).join('')}
       </datalist>
       <datalist id="wipPoList">
         ${pos.map(function (p) { return `<option value="${esc(p.No_PO_Internal)}">${esc(p.Brand)} — ${esc(p.Customer_Style || '')}</option>`; }).join('')}
@@ -292,7 +297,7 @@
       if (_stokFilter.q) {
         const hay = [
           s.ID_WIP_Stok, s.Kode_Lokator, s.Kode_Barang, s.Deskripsi, s.Nama_Mandarin,
-          s.No_PO_Internal, s.Brand, s.Warna, s.Kemasan, s.Remark, s.No_Packinglist, s.Sumber_Terakhir
+          s.No_PO_Internal, s.Brand, s.Size, s.Warna, s.Kemasan, s.Remark, s.No_Packinglist, s.Sumber_Terakhir
         ].join(' ').toLowerCase();
         if (hay.indexOf(_stokFilter.q.toLowerCase()) === -1) return false;
       }
@@ -361,7 +366,7 @@
                 </div>
                 <div class="text-xs">
                   <div class="font-mono-data font-bold">${esc(s.Kode_Barang)} — <span class="font-sans text-on-surface">${esc(s.Deskripsi)}</span></div>
-                  <div class="text-[11px] text-on-surface-variant mt-0.5">PO: <strong class="font-mono-data">${esc(s.No_PO_Internal || '-')}</strong> • ${esc(s.Brand || '-')} • Warna: <strong>${esc(s.Warna || '-')}</strong></div>
+                  <div class="text-[11px] text-on-surface-variant mt-0.5">PO: <strong class="font-mono-data">${esc(s.No_PO_Internal || '-')}</strong> • ${esc(s.Brand || '-')} • Size: <strong class="font-mono-data">${esc(s.Size || '-')}</strong> • Warna: <strong>${esc(s.Warna || '-')}</strong></div>
                   ${s.Nama_Mandarin ? `<div class="text-[11px] text-slate-500">中文: ${esc(s.Nama_Mandarin)}</div>` : ''}
                   <div class="text-[11px] text-slate-500 mt-0.5">Sumber terakhir: ${esc(s.Sumber_Terakhir || '-')} ${s.No_Packinglist && s.No_Packinglist !== '-' ? '• Ref: ' + esc(s.No_Packinglist) : ''} ${showPrice && Number(s.Harga_Satuan || 0) > 0 ? '• ' + rp(s.Harga_Satuan, s.Mata_Uang) : ''}</div>
                 </div>
@@ -382,7 +387,7 @@
                 <th class="px-3 py-3">Lokator &amp; Kondisi</th>
                 <th class="px-3 py-3">Kode Barang &amp; Komponen</th>
                 <th class="px-3 py-3">PO Internal / Brand</th>
-                <th class="px-3 py-3">Warna &amp; Mandarin</th>
+                <th class="px-3 py-3">Size / Warna &amp; Mandarin</th>
                 <th class="px-3 py-3">Kemasan / Remark</th>
                 <th class="px-3 py-3">Sumber / Ref PL</th>
                 <th class="px-3 py-3 text-right">Saldo (PCE)</th>
@@ -407,7 +412,7 @@
                       <div class="text-[11px] text-on-surface-variant">${esc(s.Brand || '-')}</div>
                     </td>
                     <td class="px-3 py-2.5">
-                      <div class="font-bold">${esc(s.Warna || '-')}</div>
+                      <div class="font-bold"><span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono-data text-[10px] mr-1">${esc(s.Size || '-')}</span>${esc(s.Warna || '-')}</div>
                       <div class="text-[11px] text-slate-500">${esc(s.Nama_Mandarin || '-')}</div>
                     </td>
                     <td class="px-3 py-2.5 whitespace-nowrap space-x-1">
@@ -454,7 +459,7 @@
       Brand: lot.Brand,
       Kode_Barang: lot.Kode_Barang,
       Deskripsi: lot.Deskripsi + (lot.Nama_Mandarin ? ' / ' + lot.Nama_Mandarin : ''),
-      Ukuran: 'Kemasan ' + (lot.Kemasan || 'BE') + ' (' + (lot.Remark || 'Bulk') + ')',
+      Ukuran: 'Size ' + (lot.Size || '-') + ' • ' + (lot.Kemasan || 'BE') + ' (' + (lot.Remark || 'Bulk') + ')',
       Warna: lot.Warna,
       Qty_Saldo: lot.Qty_Saldo,
       Satuan: 'PCE'
@@ -765,6 +770,7 @@
             <th class="px-2 py-2">Deskripsi Komponen *</th>
             <th class="px-2 py-2">PO Internal</th>
             <th class="px-2 py-2">Brand</th>
+            <th class="px-2 py-2 w-20">Size *</th>
             <th class="px-2 py-2">Warna</th>
             <th class="px-2 py-2">Nama Mandarin</th>
             <th class="px-2 py-2 w-20">Kemasan</th>
@@ -784,6 +790,7 @@
                 <td class="p-1.5"><input required list="wipKomponenList" value="${esc(it.Deskripsi)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Deskripsi',this.value)" placeholder="Body Atas / Sensowei" class="w-36 h-8 rounded border-border-structural text-[11px]" /></td>
                 <td class="p-1.5"><input list="wipPoList" value="${esc(it.No_PO_Internal)}" onchange="WMSViewsWip.updatePlFormCell(${idx},'No_PO_Internal',this.value)" placeholder="PO Internal" class="w-28 h-8 rounded border-border-structural font-mono-data text-[11px]" /></td>
                 <td class="p-1.5"><input value="${esc(it.Brand)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Brand',this.value)" placeholder="Brand" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
+                <td class="p-1.5"><input required list="wipSizeList" value="${esc(it.Size)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Size',this.value)" placeholder='20" / 24"' class="w-20 h-8 rounded border-border-structural font-mono-data font-bold text-[11px]" /></td>
                 <td class="p-1.5"><input value="${esc(it.Warna)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Warna',this.value)" placeholder="Warna" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
                 <td class="p-1.5"><input value="${esc(it.Nama_Mandarin)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Nama_Mandarin',this.value)" placeholder="中文名" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
                 <td class="p-1.5">
@@ -817,6 +824,10 @@
       const it = _plFormItems[i];
       if (!String(it.Kode_Barang || '').trim() || !String(it.Deskripsi || '').trim()) {
         global.WMSApp.toast('Baris #' + (i + 1) + ': Kode Barang & Deskripsi komponen wajib diisi.', 'warning');
+        return;
+      }
+      if (!String(it.Size || '').trim()) {
+        global.WMSApp.toast('Baris #' + (i + 1) + ': Size wajib diisi.', 'warning');
         return;
       }
       if (Number(it.Qty_Packinglist || 0) <= 0) {
@@ -856,8 +867,8 @@
 
   function downloadPlSoloTemplate(fmt) {
     const sample = [
-      { Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_PCE: 450, Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500 },
-      { Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_PCE: 120, Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500 }
+      { Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_PCE: 450, Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500 },
+      { Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '24"', Qty_PCE: 120, Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500 }
     ];
     if (global.DocEngineUI && global.DocEngineUI.exportRowsToFile) {
       global.DocEngineUI.exportRowsToFile(sample, 'Template_Packinglist_Solo_WIP_Sewing', fmt || 'xlsx');
@@ -892,6 +903,7 @@
             Deskripsi: String(pick(r, ['Deskripsi', 'Komponen', 'Nama Komponen'])).trim(),
             No_PO_Internal: String(pick(r, ['No_PO_Internal', 'PO Internal', 'PO'])).trim(),
             Brand: String(pick(r, ['Brand', 'Merek'])).trim(),
+            Size: String(pick(r, ['Size', 'Ukuran'])).trim(),
             Qty_Packinglist: Number(pick(r, ['Qty_PCE', 'Qty_Packinglist', 'QTY', 'Qty']) || 0),
             Kemasan: String(pick(r, ['Kemasan', 'Pack']) || 'BE').trim().toUpperCase() === 'PK' ? 'PK' : 'BE',
             Warna: String(pick(r, ['Warna', 'Color'])).trim(),
@@ -944,7 +956,7 @@
             <thead>
               <tr>
                 <th class="px-3 py-2.5">Kode &amp; Komponen</th>
-                <th class="px-3 py-2.5">PO / Warna / Kemasan</th>
+                <th class="px-3 py-2.5">PO / Size / Warna</th>
                 <th class="px-3 py-2.5 text-right">Qty PL</th>
                 <th class="px-3 py-2.5 text-right">Sudah Masuk</th>
                 <th class="px-3 py-2.5 w-28">Qty Terima (PCE)</th>
@@ -961,7 +973,7 @@
                       <div class="text-[11px] text-on-surface-variant">${esc(d.Deskripsi)}${d.Nama_Mandarin ? ' • ' + esc(d.Nama_Mandarin) : ''}</div>
                     </td>
                     <td class="px-3 py-2">
-                      <div class="font-mono-data text-[11px]">${esc(d.No_PO_Internal || '-')} • ${esc(d.Warna || '-')}</div>
+                      <div class="font-mono-data text-[11px]">${esc(d.No_PO_Internal || '-')} • <strong>${esc(d.Size || '-')}</strong> • ${esc(d.Warna || '-')}</div>
                       <div class="mt-0.5 space-x-1">${kemasanPill(d.Kemasan)} ${remarkPill(d.Remark)}</div>
                     </td>
                     <td class="px-3 py-2 font-mono-data text-right font-bold">${num(d.Qty_Packinglist)}</td>
@@ -1051,7 +1063,7 @@
               <tr>
                 <th class="px-3 py-2">Kode &amp; Komponen</th>
                 <th class="px-3 py-2">PO / Brand</th>
-                <th class="px-3 py-2">Warna / Mandarin</th>
+                <th class="px-3 py-2">Size / Warna / Mandarin</th>
                 <th class="px-3 py-2">Kemasan / Remark</th>
                 <th class="px-3 py-2 text-right">Qty PL</th>
                 <th class="px-3 py-2 text-right">Aktual</th>
@@ -1063,7 +1075,7 @@
                 return `<tr>
                   <td class="px-3 py-2"><div class="font-mono-data font-bold">${esc(d.Kode_Barang)}</div><div class="text-[11px] text-slate-500">${esc(d.Deskripsi)}</div></td>
                   <td class="px-3 py-2"><div class="font-mono-data">${esc(d.No_PO_Internal || '-')}</div><div class="text-[11px] text-slate-500">${esc(d.Brand || '-')}</div></td>
-                  <td class="px-3 py-2"><div>${esc(d.Warna || '-')}</div><div class="text-[11px] text-slate-500">${esc(d.Nama_Mandarin || '-')}</div></td>
+                  <td class="px-3 py-2"><div><span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono-data text-[10px] font-bold mr-1">${esc(d.Size || '-')}</span>${esc(d.Warna || '-')}</div><div class="text-[11px] text-slate-500">${esc(d.Nama_Mandarin || '-')}</div></td>
                   <td class="px-3 py-2 space-x-1">${kemasanPill(d.Kemasan)} ${remarkPill(d.Remark)}</td>
                   <td class="px-3 py-2 font-mono-data text-right font-bold">${num(d.Qty_Packinglist)} PCE</td>
                   <td class="px-3 py-2 font-mono-data text-right font-bold text-emerald-700">${num(d.Qty_Aktual_Bongkar)} PCE</td>
@@ -1090,7 +1102,7 @@
     const historyRows = (wip.masuk || []).filter(function (m) {
       if (_masukFilter.sumber && !sameKey(m.Sumber_Masuk, _masukFilter.sumber)) return false;
       if (_masukFilter.q) {
-        const hay = [m.No_Terima, m.Sumber_Masuk, m.No_Packinglist, m.Nama_Pengirim, m.Nama_Penerima, m.Kode_Barang, m.Deskripsi, m.No_PO_Internal, m.Brand, m.Warna, m.Nama_Mandarin].join(' ').toLowerCase();
+        const hay = [m.No_Terima, m.Sumber_Masuk, m.No_Packinglist, m.Nama_Pengirim, m.Nama_Penerima, m.Kode_Barang, m.Deskripsi, m.No_PO_Internal, m.Brand, m.Size, m.Warna, m.Nama_Mandarin].join(' ').toLowerCase();
         if (hay.indexOf(_masukFilter.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -1175,6 +1187,7 @@
                     <th class="px-2 py-2">Deskripsi Komponen *</th>
                     <th class="px-2 py-2">PO Internal</th>
                     <th class="px-2 py-2">Brand</th>
+                    <th class="px-2 py-2 w-20">Size *</th>
                     <th class="px-2 py-2">Warna</th>
                     <th class="px-2 py-2">Nama Mandarin</th>
                     <th class="px-2 py-2 w-20">Kemasan</th>
@@ -1191,6 +1204,7 @@
                         <td class="p-1.5"><input required list="wipKomponenList" value="${esc(it.Deskripsi)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Deskripsi',this.value)" placeholder="Body Atas / Body Bawah / Sensowei" class="w-40 h-8 rounded border-border-structural text-[11px]" /></td>
                         <td class="p-1.5"><input list="wipPoList" value="${esc(it.No_PO_Internal)}" onchange="WMSViewsWip.updateMasukCell(${idx},'No_PO_Internal',this.value)" placeholder="PO Internal" class="w-28 h-8 rounded border-border-structural font-mono-data text-[11px]" /></td>
                         <td class="p-1.5"><input value="${esc(it.Brand)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Brand',this.value)" placeholder="Brand" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
+                        <td class="p-1.5"><input required list="wipSizeList" value="${esc(it.Size)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Size',this.value)" placeholder='20" / 24"' class="w-20 h-8 rounded border-border-structural font-mono-data font-bold text-[11px]" /></td>
                         <td class="p-1.5"><input value="${esc(it.Warna)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Warna',this.value)" placeholder="Warna" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
                         <td class="p-1.5"><input value="${esc(it.Nama_Mandarin)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Nama_Mandarin',this.value)" placeholder="中文名" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
                         <td class="p-1.5">
@@ -1240,7 +1254,7 @@
                     <th class="px-3 py-2.5">Sumber Masuk</th>
                     <th class="px-3 py-2.5">Pengirim → Penerima</th>
                     <th class="px-3 py-2.5">Kode &amp; Komponen</th>
-                    <th class="px-3 py-2.5">PO / Brand / Warna</th>
+                    <th class="px-3 py-2.5">PO / Size / Warna</th>
                     <th class="px-3 py-2.5">Kemasan / Remark</th>
                     <th class="px-3 py-2.5 text-right">Qty (PCE)</th>
                     <th class="px-3 py-2.5 text-right">Tanda Terima</th>
@@ -1254,7 +1268,7 @@
                       <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${srcCls}">${esc(m.Sumber_Masuk)}</span>${m.No_Packinglist && m.No_Packinglist !== '-' ? `<div class="font-mono-data text-[10px] text-slate-500 mt-0.5">${esc(m.No_Packinglist)}</div>` : ''}</td>
                       <td class="px-3 py-2.5 text-[11px]"><div><strong>Kirim:</strong> ${esc(m.Nama_Pengirim || '-')}</div><div><strong>Terima:</strong> ${esc(m.Nama_Penerima || '-')}</div></td>
                       <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(m.Kode_Barang)}</div><div class="text-[11px] text-on-surface-variant">${esc(m.Deskripsi)}${m.Nama_Mandarin ? ' • ' + esc(m.Nama_Mandarin) : ''}</div></td>
-                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data font-bold">${esc(m.No_PO_Internal || '-')}</div><div>${esc(m.Brand || '-')} • ${esc(m.Warna || '-')}</div></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data font-bold">${esc(m.No_PO_Internal || '-')} • ${esc(m.Size || '-')}</div><div>${esc(m.Brand || '-')} • ${esc(m.Warna || '-')}</div></td>
                       <td class="px-3 py-2.5 space-x-1">${kemasanPill(m.Kemasan)} ${remarkPill(m.Remark)}</td>
                       <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-emerald-700">+${num(m.Qty_Masuk)} PCE</td>
                       <td class="px-3 py-2.5 text-right"><button onclick="WMSViewsWip.printTandaTerima('${esc(m.No_Terima)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold inline-flex items-center gap-1"><span class="material-symbols-outlined text-[15px]">print</span>Cetak</button></td>
@@ -1339,7 +1353,7 @@
     const pickerLots = stokBaik.filter(function (s) {
       if (_keluarPicker.po && !sameKey(s.No_PO_Internal, _keluarPicker.po)) return false;
       if (_keluarPicker.q) {
-        const hay = [s.Kode_Lokator, s.Kode_Barang, s.Deskripsi, s.Nama_Mandarin, s.No_PO_Internal, s.Brand, s.Warna, s.Kemasan, s.Remark].join(' ').toLowerCase();
+        const hay = [s.Kode_Lokator, s.Kode_Barang, s.Deskripsi, s.Nama_Mandarin, s.No_PO_Internal, s.Brand, s.Size, s.Warna, s.Kemasan, s.Remark].join(' ').toLowerCase();
         if (hay.indexOf(_keluarPicker.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -1348,7 +1362,7 @@
     const histRows = (wip.keluar || []).filter(function (k) {
       if (_keluarFilter.tujuan && !sameKey(k.Tujuan_Perakitan, _keluarFilter.tujuan)) return false;
       if (_keluarFilter.q) {
-        const hay = [k.No_Slip_Keluar, k.Tujuan_Perakitan, k.Nama_Peminta, k.Nama_Penyiap, k.Kode_Barang, k.Deskripsi, k.No_PO_Internal, k.Brand, k.Warna, k.Nama_Mandarin].join(' ').toLowerCase();
+        const hay = [k.No_Slip_Keluar, k.Tujuan_Perakitan, k.Nama_Peminta, k.Nama_Penyiap, k.Kode_Barang, k.Deskripsi, k.No_PO_Internal, k.Brand, k.Size, k.Warna, k.Nama_Mandarin].join(' ').toLowerCase();
         if (hay.indexOf(_keluarFilter.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -1402,7 +1416,7 @@
                           ${remarkPill(lot.Remark)}
                         </div>
                         <div class="text-[11px] text-on-surface-variant mt-0.5">
-                          <span class="font-mono-data font-bold">${esc(lot.Kode_Lokator)}</span> • PO: <span class="font-mono-data">${esc(lot.No_PO_Internal || '-')}</span> • ${esc(lot.Brand || '-')} • <strong>${esc(lot.Warna || '-')}</strong>${lot.Nama_Mandarin ? ' (' + esc(lot.Nama_Mandarin) + ')' : ''}
+                          <span class="font-mono-data font-bold">${esc(lot.Kode_Lokator)}</span> • PO: <span class="font-mono-data">${esc(lot.No_PO_Internal || '-')}</span> • Size: <strong class="font-mono-data">${esc(lot.Size || '-')}</strong> • ${esc(lot.Brand || '-')} • <strong>${esc(lot.Warna || '-')}</strong>${lot.Nama_Mandarin ? ' (' + esc(lot.Nama_Mandarin) + ')' : ''}
                         </div>
                       </div>
                       <div class="text-right shrink-0 flex items-center gap-2">
@@ -1456,7 +1470,7 @@
                       <div class="p-2.5 rounded-lg bg-slate-50 border border-border-table flex items-center justify-between gap-2">
                         <div class="min-w-0">
                           <div class="font-mono-data font-bold text-xs truncate">${esc(c.Kode_Barang)} — ${esc(c.Deskripsi)}</div>
-                          <div class="text-[10px] text-slate-500">${esc(c.No_PO_Internal || '-')} • ${esc(c.Warna || '-')} • ${esc(c.Kemasan)} • Saldo: ${num(c.Max_Saldo)} PCE</div>
+                          <div class="text-[10px] text-slate-500">${esc(c.No_PO_Internal || '-')} • Size ${esc(c.Size || '-')} • ${esc(c.Warna || '-')} • ${esc(c.Kemasan)} • Saldo: ${num(c.Max_Saldo)} PCE</div>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
                           <input type="number" required min="1" max="${c.Max_Saldo}" step="any" value="${esc(c.Qty_Keluar)}" oninput="WMSViewsWip.updateKeluarCartQty(${idx},this.value)" class="w-20 h-8 rounded border-border-structural font-mono-data font-bold text-xs" />
@@ -1492,7 +1506,7 @@
                     <th class="px-3 py-2.5">Tujuan Perakitan</th>
                     <th class="px-3 py-2.5">Peminta / Penyiap</th>
                     <th class="px-3 py-2.5">Kode &amp; Komponen</th>
-                    <th class="px-3 py-2.5">PO / Warna / Kemasan</th>
+                    <th class="px-3 py-2.5">PO / Size / Warna</th>
                     <th class="px-3 py-2.5 text-right">Qty Keluar</th>
                     <th class="px-3 py-2.5 text-right">Aksi</th>
                   </tr>
@@ -1504,7 +1518,7 @@
                       <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">${esc(k.Tujuan_Perakitan)}</span></td>
                       <td class="px-3 py-2.5 text-[11px]"><div><strong>Minta:</strong> ${esc(k.Nama_Peminta)}</div><div><strong>Siap:</strong> ${esc(k.Nama_Penyiap)}</div></td>
                       <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(k.Kode_Barang)}</div><div class="text-[11px] text-on-surface-variant">${esc(k.Deskripsi)}${k.Nama_Mandarin ? ' • ' + esc(k.Nama_Mandarin) : ''}</div></td>
-                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(k.No_PO_Internal || '-')} • ${esc(k.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(k.Kemasan)} ${remarkPill(k.Remark)}</div></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(k.No_PO_Internal || '-')} • <strong>${esc(k.Size || '-')}</strong> • ${esc(k.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(k.Kemasan)} ${remarkPill(k.Remark)}</div></td>
                       <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-secondary-container">-${num(k.Qty_Keluar)} PCE</td>
                       <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
                         <button onclick="WMSViewsWip.printSlipKeluar('${esc(k.No_Slip_Keluar)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold">Slip</button>
@@ -1550,6 +1564,7 @@
       Kode_Barang: lot.Kode_Barang,
       Deskripsi: lot.Deskripsi,
       No_PO_Internal: lot.No_PO_Internal,
+      Size: lot.Size || '',
       Warna: lot.Warna,
       Kemasan: lot.Kemasan || 'BE',
       Max_Saldo: Number(lot.Qty_Saldo || 0),
@@ -1619,7 +1634,7 @@
     const lotCandidatesOut = activeStok.filter(function (s) {
       if (_returLotFilter.kondisi && !sameKey(s.Kondisi || 'Baik', _returLotFilter.kondisi)) return false;
       if (_returLotFilter.q) {
-        const hay = [s.Kode_Lokator, s.Kode_Barang, s.Deskripsi, s.No_PO_Internal, s.Brand, s.Warna, s.Nama_Mandarin].join(' ').toLowerCase();
+        const hay = [s.Kode_Lokator, s.Kode_Barang, s.Deskripsi, s.No_PO_Internal, s.Brand, s.Size, s.Warna, s.Nama_Mandarin].join(' ').toLowerCase();
         if (hay.indexOf(_returLotFilter.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -1630,7 +1645,7 @@
       if (_returFilter.arah && r.Arah_Retur !== _returFilter.arah) return false;
       if (_returFilter.kondisi && !sameKey(r.Kondisi_Barang, _returFilter.kondisi)) return false;
       if (_returFilter.q) {
-        const hay = [r.No_Retur, r.Unit_Terkait, r.Nama_Pengirim, r.Nama_Penerima, r.Kode_Barang, r.Deskripsi, r.No_PO_Internal, r.Warna, r.Alasan_Retur].join(' ').toLowerCase();
+        const hay = [r.No_Retur, r.Unit_Terkait, r.Nama_Pengirim, r.Nama_Penerima, r.Kode_Barang, r.Deskripsi, r.No_PO_Internal, r.Size, r.Warna, r.Alasan_Retur].join(' ').toLowerCase();
         if (hay.indexOf(_returFilter.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -1679,7 +1694,7 @@
                           <span class="font-mono-data font-bold text-xs">${esc(k.Kode_Barang)} — ${esc(k.Deskripsi)}</span>
                           <span class="font-mono-data text-[11px] font-bold text-sky-700">${num(k.Qty_Keluar)} PCE</span>
                         </div>
-                        <div class="text-[10px] text-slate-500 mt-0.5">${esc(k.No_Slip_Keluar)} • PO: ${esc(k.No_PO_Internal || '-')} • ${esc(k.Warna || '-')} • ${esc(k.Kemasan)}/${esc(k.Remark)}</div>
+                        <div class="text-[10px] text-slate-500 mt-0.5">${esc(k.No_Slip_Keluar)} • PO: ${esc(k.No_PO_Internal || '-')} • Size: ${esc(k.Size || '-')} • ${esc(k.Warna || '-')} • ${esc(k.Kemasan)}/${esc(k.Remark)}</div>
                       </button>`;
                   }).join('') || '<div class="p-5 text-center text-xs text-slate-400">Belum ada riwayat pengeluaran ke ' + esc(_returFormIn.unit) + '. Silakan isi form di samping secara manual.</div>'}
                 </div>
@@ -1742,6 +1757,10 @@
                     <input value="${esc(_returFormIn.brand)}" oninput="WMSViewsWip.setReturInField('brand',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs" />
                   </div>
                   <div>
+                    <label class="block text-[11px] font-bold mb-1">Size *</label>
+                    <input required list="wipSizeList" value="${esc(_returFormIn.size)}" oninput="WMSViewsWip.setReturInField('size',this.value,true)" placeholder='20" / 24"' class="w-full h-9 rounded-lg border-border-structural font-mono-data font-bold text-xs" />
+                  </div>
+                  <div>
                     <label class="block text-[11px] font-bold mb-1">Warna</label>
                     <input value="${esc(_returFormIn.warna)}" oninput="WMSViewsWip.setReturInField('warna',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs" />
                   </div>
@@ -1763,9 +1782,9 @@
                       <option value="Allowance" ${_returFormIn.remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
                     </select>
                   </div>
-                  <div class="col-span-2">
+                  <div>
                     <label class="block text-[11px] font-bold mb-1">Alasan Retur *</label>
-                    <input required value="${esc(_returFormIn.alasan)}" oninput="WMSViewsWip.setReturInField('alasan',this.value,true)" placeholder="Misal: Sisa produksi / Jahitan lepas..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                    <input required value="${esc(_returFormIn.alasan)}" oninput="WMSViewsWip.setReturInField('alasan',this.value,true)" placeholder="Sisa / Jahitan lepas..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
                   </div>
                 </div>
 
@@ -1801,7 +1820,7 @@
                             ${kondisiPill(lot.Kondisi)}
                             ${kemasanPill(lot.Kemasan)}
                           </div>
-                          <div class="text-[11px] text-slate-500 mt-0.5">${esc(lot.Kode_Lokator)} • PO: ${esc(lot.No_PO_Internal || '-')} • ${esc(lot.Warna || '-')} • Sumber: ${esc(lot.Sumber_Terakhir || '-')}</div>
+                          <div class="text-[11px] text-slate-500 mt-0.5">${esc(lot.Kode_Lokator)} • PO: ${esc(lot.No_PO_Internal || '-')} • Size: <strong>${esc(lot.Size || '-')}</strong> • ${esc(lot.Warna || '-')} • Sumber: ${esc(lot.Sumber_Terakhir || '-')}</div>
                         </div>
                         <div class="font-mono-data font-extrabold text-xs text-on-surface shrink-0">${num(lot.Qty_Saldo)} PCE</div>
                       </button>`;
@@ -1828,7 +1847,7 @@
                       <span class="font-mono-data font-bold">${esc(selectedLotOut.Kode_Barang)} — ${esc(selectedLotOut.Deskripsi)}</span>
                       ${kondisiPill(selectedLotOut.Kondisi)}
                     </div>
-                    <div class="text-[11px] text-slate-600">Lokator: <strong>${esc(selectedLotOut.Kode_Lokator)}</strong> • PO: ${esc(selectedLotOut.No_PO_Internal || '-')} • Warna: ${esc(selectedLotOut.Warna || '-')}</div>
+                    <div class="text-[11px] text-slate-600">Lokator: <strong>${esc(selectedLotOut.Kode_Lokator)}</strong> • PO: ${esc(selectedLotOut.No_PO_Internal || '-')} • Size: <strong>${esc(selectedLotOut.Size || '-')}</strong> • Warna: ${esc(selectedLotOut.Warna || '-')}</div>
                     <div class="font-mono-data font-extrabold text-emerald-700">Saldo Tersedia: ${num(selectedLotOut.Qty_Saldo)} PCE</div>
                   </div>
                 ` : '<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">Pilih lot stok di panel kiri terlebih dahulu.</div>'}
@@ -1887,7 +1906,7 @@
                     <th class="px-3 py-2.5">Kondisi</th>
                     <th class="px-3 py-2.5">Pengirim → Penerima</th>
                     <th class="px-3 py-2.5">Kode &amp; Komponen</th>
-                    <th class="px-3 py-2.5">PO / Warna / Kemasan</th>
+                    <th class="px-3 py-2.5">PO / Size / Warna</th>
                     <th class="px-3 py-2.5 text-right">Qty Retur</th>
                     <th class="px-3 py-2.5">Alasan</th>
                     <th class="px-3 py-2.5 text-right">Cetak</th>
@@ -1905,7 +1924,7 @@
                       <td class="px-3 py-2.5">${kondisiPill(r.Kondisi_Barang)}</td>
                       <td class="px-3 py-2.5 text-[11px]"><div><strong>Kirim:</strong> ${esc(r.Nama_Pengirim)}</div><div><strong>Terima:</strong> ${esc(r.Nama_Penerima)}</div></td>
                       <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(r.Kode_Barang)}</div><div class="text-[11px] text-slate-500">${esc(r.Deskripsi)}</div></td>
-                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(r.No_PO_Internal || '-')} • ${esc(r.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(r.Kemasan)} ${remarkPill(r.Remark)}</div></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(r.No_PO_Internal || '-')} • <strong>${esc(r.Size || '-')}</strong> • ${esc(r.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(r.Kemasan)} ${remarkPill(r.Remark)}</div></td>
                       <td class="px-3 py-2.5 font-mono-data text-right font-extrabold ${isIn ? 'text-emerald-700' : 'text-red-700'}">${isIn ? '+' : '-'}${num(r.Qty_Retur)} PCE</td>
                       <td class="px-3 py-2.5 text-[11px] max-w-[180px]">${esc(r.Alasan_Retur || '-')}</td>
                       <td class="px-3 py-2.5 text-right"><button onclick="WMSViewsWip.printBuktiRetur('${esc(r.No_Retur)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold">Bukti</button></td>
@@ -1940,6 +1959,7 @@
     _returFormIn.deskripsi = k.Deskripsi || '';
     _returFormIn.po = k.No_PO_Internal || '';
     _returFormIn.brand = k.Brand || '';
+    _returFormIn.size = k.Size || '';
     _returFormIn.warna = k.Warna || '';
     _returFormIn.mandarin = k.Nama_Mandarin || '';
     _returFormIn.kemasan = k.Kemasan || 'BE';
@@ -1987,6 +2007,7 @@
       Deskripsi: _returFormIn.deskripsi.trim(),
       No_PO_Internal: _returFormIn.po.trim(),
       Brand: _returFormIn.brand.trim(),
+      Size: _returFormIn.size.trim(),
       Qty_Retur: Number(_returFormIn.qty || 0),
       Kemasan: _returFormIn.kemasan,
       Warna: _returFormIn.warna.trim(),
@@ -2072,12 +2093,12 @@
         <div><strong>Lokator Tujuan:</strong> <span class="mono">${esc(first.Kode_Lokator_Tujuan)}</span></div>
       </div>
       <table>
-        <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi Komponen</th><th>Nama Mandarin</th><th>PO Internal</th><th>Brand</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th></tr></thead>
+        <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi Komponen</th><th>Nama Mandarin</th><th>PO Internal</th><th>Brand</th><th>Size</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th></tr></thead>
         <tbody>
           ${rows.map(function (r, i) {
-            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}</td><td>${esc(r.Nama_Mandarin || '-')}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Masuk)}</strong></td></tr>`;
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}</td><td>${esc(r.Nama_Mandarin || '-')}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Masuk)}</strong></td></tr>`;
           }).join('')}
-          <tr><td colspan="9" class="r"><strong>TOTAL DITERIMA</strong></td><td class="r mono"><strong>${num(totQty)} PCE</strong></td></tr>
+          <tr><td colspan="10" class="r"><strong>TOTAL DITERIMA</strong></td><td class="r mono"><strong>${num(totQty)} PCE</strong></td></tr>
         </tbody>
       </table>
       <div class="sigs">
@@ -2102,12 +2123,12 @@
         <div><strong>Catatan:</strong> ${esc(first.Catatan || '-')}</div>
       </div>
       <table>
-        <thead><tr><th>No</th><th>Lokator</th><th>Kode Barang</th><th>Deskripsi Komponen</th><th>PO Internal</th><th>Brand</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th></tr></thead>
+        <thead><tr><th>No</th><th>Lokator</th><th>Kode Barang</th><th>Deskripsi Komponen</th><th>PO Internal</th><th>Brand</th><th>Size</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th></tr></thead>
         <tbody>
           ${rows.map(function (r, i) {
-            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Lokator_Asal)}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Keluar)}</strong></td></tr>`;
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Lokator_Asal)}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Keluar)}</strong></td></tr>`;
           }).join('')}
-          <tr><td colspan="9" class="r"><strong>TOTAL KELUAR</strong></td><td class="r mono"><strong>${num(totQty)} PCE</strong></td></tr>
+          <tr><td colspan="10" class="r"><strong>TOTAL KELUAR</strong></td><td class="r mono"><strong>${num(totQty)} PCE</strong></td></tr>
         </tbody>
       </table>
       <div class="sigs">
@@ -2131,9 +2152,9 @@
         <div><strong>Kondisi &amp; Lokator:</strong> ${esc(r.Kondisi_Barang)} (${esc(r.Kode_Lokator)})</div>
       </div>
       <table>
-        <thead><tr><th>Kode Barang</th><th>Deskripsi</th><th>PO Internal</th><th>Brand</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th><th>Alasan Retur</th></tr></thead>
+        <thead><tr><th>Kode Barang</th><th>Deskripsi</th><th>PO Internal</th><th>Brand</th><th>Size</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th><th>Alasan Retur</th></tr></thead>
         <tbody>
-          <tr><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Retur)}</strong></td><td>${esc(r.Alasan_Retur || '-')}</td></tr>
+          <tr><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Retur)}</strong></td><td>${esc(r.Alasan_Retur || '-')}</td></tr>
         </tbody>
       </table>
       <div class="sigs">
@@ -2159,10 +2180,10 @@
         <div><strong>Status Bongkar:</strong> ${esc(hdr.Status_Bongkar)}</div>
       </div>
       <table>
-        <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi</th><th>Mandarin</th><th>PO</th><th>Brand</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">Qty PL</th><th class="r">Aktual</th>${showPrice ? '<th class="r">Harga</th><th class="r">Subtotal</th>' : ''}</tr></thead>
+        <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi</th><th>Mandarin</th><th>PO</th><th>Brand</th><th>Size</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">Qty PL</th><th class="r">Aktual</th>${showPrice ? '<th class="r">Harga</th><th class="r">Subtotal</th>' : ''}</tr></thead>
         <tbody>
           ${dets.map(function (d, i) {
-            return `<tr><td>${i + 1}</td><td class="mono">${esc(d.Kode_Barang)}</td><td>${esc(d.Deskripsi)}</td><td>${esc(d.Nama_Mandarin || '-')}</td><td class="mono">${esc(d.No_PO_Internal || '-')}</td><td>${esc(d.Brand || '-')}</td><td>${esc(d.Warna || '-')}</td><td class="mono">${esc(d.Kemasan)}</td><td>${esc(d.Remark)}</td><td class="r mono">${num(d.Qty_Packinglist)}</td><td class="r mono">${num(d.Qty_Aktual_Bongkar)}</td>${showPrice ? `<td class="r mono">${rp(d.Harga_Satuan, hdr.Mata_Uang)}</td><td class="r mono">${rp(d.Subtotal_Harga, hdr.Mata_Uang)}</td>` : ''}</tr>`;
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(d.Kode_Barang)}</td><td>${esc(d.Deskripsi)}</td><td>${esc(d.Nama_Mandarin || '-')}</td><td class="mono">${esc(d.No_PO_Internal || '-')}</td><td>${esc(d.Brand || '-')}</td><td class="mono"><strong>${esc(d.Size || '-')}</strong></td><td>${esc(d.Warna || '-')}</td><td class="mono">${esc(d.Kemasan)}</td><td>${esc(d.Remark)}</td><td class="r mono">${num(d.Qty_Packinglist)}</td><td class="r mono">${num(d.Qty_Aktual_Bongkar)}</td>${showPrice ? `<td class="r mono">${rp(d.Harga_Satuan, hdr.Mata_Uang)}</td><td class="r mono">${rp(d.Subtotal_Harga, hdr.Mata_Uang)}</td>` : ''}</tr>`;
           }).join('')}
         </tbody>
       </table>`;

@@ -525,11 +525,11 @@
     const tdy = today || new Date().toISOString().slice(0, 10);
     const ago = daysAgoIso || function (d) { return new Date(Date.now() - d * 86400000).toISOString(); };
     const wipStok = [
-      { ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Saldo: 640, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Mata_Uang: 'IDR', No_Packinglist: 'PL-SOLO-2026-008', Sumber_Terakhir: 'Pabrik Solo', Updated_At: ago(0) },
-      { ID_WIP_Stok: 'WIP-LOT-DEMO-002', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BB-002', Deskripsi: 'Body Bawah', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Saldo: 520, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '下箱体', Remark: 'Bulk', Harga_Satuan: 0, Mata_Uang: 'IDR', No_Packinglist: 'WIP-IN-DEMO-01', Sumber_Terakhir: 'Sewing Line 1', Updated_At: ago(1) },
-      { ID_WIP_Stok: 'WIP-LOT-DEMO-003', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Qty_Saldo: 410, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Harga_Satuan: 12000, Mata_Uang: 'IDR', No_Packinglist: 'PL-SOLO-2026-008', Sumber_Terakhir: 'Pabrik Solo', Updated_At: ago(1) },
-      { ID_WIP_Stok: 'WIP-LOT-DEMO-004', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BA-004', Deskripsi: 'Body Atas', No_PO_Internal: 'PO-INT-2026-091', Brand: 'VELOCITA', Qty_Saldo: 85, Satuan: 'PCE', Kemasan: 'PK', Warna: 'ROSE PINK', Nama_Mandarin: '上箱体', Remark: 'Allowance', Harga_Satuan: 0, Mata_Uang: 'IDR', No_Packinglist: 'WIP-IN-DEMO-02', Sumber_Terakhir: 'Sewing Line 2', Updated_At: ago(2) },
-      { ID_WIP_Stok: 'WIP-LOT-DEMO-005', Kode_Lokator: 'WIP-SEW-RJ', Kondisi: 'Rijek', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Saldo: 14, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Mata_Uang: 'IDR', No_Packinglist: 'WIP-RET-DEMO-01', Sumber_Terakhir: 'Retur Perakitan 1 (Rijek)', Updated_At: ago(1) }
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Saldo: 640, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Mata_Uang: 'IDR', No_Packinglist: 'PL-SOLO-2026-008', Sumber_Terakhir: 'Pabrik Solo', Updated_At: ago(0) },
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-002', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BB-002', Deskripsi: 'Body Bawah', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Saldo: 520, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '下箱体', Remark: 'Bulk', Harga_Satuan: 0, Mata_Uang: 'IDR', No_Packinglist: 'WIP-IN-DEMO-01', Sumber_Terakhir: 'Sewing Line 1', Updated_At: ago(1) },
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-003', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Size: '24"', Qty_Saldo: 410, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Harga_Satuan: 12000, Mata_Uang: 'IDR', No_Packinglist: 'PL-SOLO-2026-008', Sumber_Terakhir: 'Pabrik Solo', Updated_At: ago(1) },
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-004', Kode_Lokator: 'WIP-SEW', Kondisi: 'Baik', Kode_Barang: 'WIP-BA-004', Deskripsi: 'Body Atas', No_PO_Internal: 'PO-INT-2026-091', Brand: 'VELOCITA', Size: '28"', Qty_Saldo: 85, Satuan: 'PCE', Kemasan: 'PK', Warna: 'ROSE PINK', Nama_Mandarin: '上箱体', Remark: 'Allowance', Harga_Satuan: 0, Mata_Uang: 'IDR', No_Packinglist: 'WIP-IN-DEMO-02', Sumber_Terakhir: 'Sewing Line 2', Updated_At: ago(2) },
+      { ID_WIP_Stok: 'WIP-LOT-DEMO-005', Kode_Lokator: 'WIP-SEW-RJ', Kondisi: 'Rijek', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Saldo: 14, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Mata_Uang: 'IDR', No_Packinglist: 'WIP-RET-DEMO-01', Sumber_Terakhir: 'Retur Perakitan 1 (Rijek)', Updated_At: ago(1) }
     ];
 
     const plHeaders = [
@@ -538,25 +538,25 @@
     ];
 
     const plDetails = [
-      { PL_Detail_ID: 'PL-SOLO-011-WD001', No_Packinglist: 'PL-SOLO-2026-011', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Packinglist: 450, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Subtotal_Harga: 8325000, Qty_Aktual_Bongkar: 0, Selisih: -450, Status_Item: 'Menunggu Bongkar' },
-      { PL_Detail_ID: 'PL-SOLO-011-WD002', No_Packinglist: 'PL-SOLO-2026-011', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Packinglist: 300, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500, Subtotal_Harga: 3750000, Qty_Aktual_Bongkar: 0, Selisih: -300, Status_Item: 'Menunggu Bongkar' },
-      { PL_Detail_ID: 'PL-SOLO-008-WD001', No_Packinglist: 'PL-SOLO-2026-008', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Packinglist: 400, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Subtotal_Harga: 7400000, Qty_Aktual_Bongkar: 400, Selisih: 0, Status_Item: 'Selesai' },
-      { PL_Detail_ID: 'PL-SOLO-008-WD002', No_Packinglist: 'PL-SOLO-2026-008', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Qty_Packinglist: 410, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Harga_Satuan: 12000, Subtotal_Harga: 4920000, Qty_Aktual_Bongkar: 410, Selisih: 0, Status_Item: 'Selesai' }
+      { PL_Detail_ID: 'PL-SOLO-011-WD001', No_Packinglist: 'PL-SOLO-2026-011', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Packinglist: 450, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Subtotal_Harga: 8325000, Qty_Aktual_Bongkar: 0, Selisih: -450, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-SOLO-011-WD002', No_Packinglist: 'PL-SOLO-2026-011', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '24"', Qty_Packinglist: 300, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500, Subtotal_Harga: 3750000, Qty_Aktual_Bongkar: 0, Selisih: -300, Status_Item: 'Menunggu Bongkar' },
+      { PL_Detail_ID: 'PL-SOLO-008-WD001', No_Packinglist: 'PL-SOLO-2026-008', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Packinglist: 400, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Subtotal_Harga: 7400000, Qty_Aktual_Bongkar: 400, Selisih: 0, Status_Item: 'Selesai' },
+      { PL_Detail_ID: 'PL-SOLO-008-WD002', No_Packinglist: 'PL-SOLO-2026-008', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Size: '24"', Qty_Packinglist: 410, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Harga_Satuan: 12000, Subtotal_Harga: 4920000, Qty_Aktual_Bongkar: 410, Selisih: 0, Status_Item: 'Selesai' }
     ];
 
     const masuk = [
-      { No_Terima: 'WIP-IN-DEMO-01', Tanggal_Masuk: ago(1), Sumber_Masuk: 'Sewing Line 1', No_Packinglist: '-', PL_Detail_ID: '', Nama_Pengirim: 'Andi (Leader Sew 1)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-002', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BB-002', Deskripsi: 'Body Bawah', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Masuk: 520, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '下箱体', Remark: 'Bulk', Harga_Satuan: 0, Catatan: 'Setoran hasil jahit shift 1' },
-      { No_Terima: 'WIP-IN-DEMO-02', Tanggal_Masuk: ago(2), Sumber_Masuk: 'Sewing Line 2', No_Packinglist: '-', PL_Detail_ID: '', Nama_Pengirim: 'Sari (Leader Sew 2)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-004', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BA-004', Deskripsi: 'Body Atas', No_PO_Internal: 'PO-INT-2026-091', Brand: 'VELOCITA', Qty_Masuk: 85, Satuan: 'PCE', Kemasan: 'PK', Warna: 'ROSE PINK', Nama_Mandarin: '上箱体', Remark: 'Allowance', Harga_Satuan: 0, Catatan: 'Allowance cadangan warna pink' },
-      { No_Terima: 'WIP-SOLO-DEMO-01', Tanggal_Masuk: ago(1), Sumber_Masuk: 'Pabrik Solo', No_Packinglist: 'PL-SOLO-2026-008', PL_Detail_ID: 'PL-SOLO-008-WD001', Nama_Pengirim: 'Yuli (Pabrik Solo)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Masuk: 400, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Catatan: 'Validasi bongkar PL Solo' }
+      { No_Terima: 'WIP-IN-DEMO-01', Tanggal_Masuk: ago(1), Sumber_Masuk: 'Sewing Line 1', No_Packinglist: '-', PL_Detail_ID: '', Nama_Pengirim: 'Andi (Leader Sew 1)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-002', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BB-002', Deskripsi: 'Body Bawah', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Masuk: 520, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '下箱体', Remark: 'Bulk', Harga_Satuan: 0, Catatan: 'Setoran hasil jahit shift 1' },
+      { No_Terima: 'WIP-IN-DEMO-02', Tanggal_Masuk: ago(2), Sumber_Masuk: 'Sewing Line 2', No_Packinglist: '-', PL_Detail_ID: '', Nama_Pengirim: 'Sari (Leader Sew 2)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-004', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BA-004', Deskripsi: 'Body Atas', No_PO_Internal: 'PO-INT-2026-091', Brand: 'VELOCITA', Size: '28"', Qty_Masuk: 85, Satuan: 'PCE', Kemasan: 'PK', Warna: 'ROSE PINK', Nama_Mandarin: '上箱体', Remark: 'Allowance', Harga_Satuan: 0, Catatan: 'Allowance cadangan warna pink' },
+      { No_Terima: 'WIP-SOLO-DEMO-01', Tanggal_Masuk: ago(1), Sumber_Masuk: 'Pabrik Solo', No_Packinglist: 'PL-SOLO-2026-008', PL_Detail_ID: 'PL-SOLO-008-WD001', Nama_Pengirim: 'Yuli (Pabrik Solo)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator_Tujuan: 'WIP-SEW', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Masuk: 400, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500, Catatan: 'Validasi bongkar PL Solo' }
     ];
 
     const keluar = [
-      { No_Slip_Keluar: 'WIP-OUT-DEMO-01', Tanggal_Keluar: ago(1), Tujuan_Perakitan: 'Perakitan 1', Nama_Peminta: 'Ibraim (Perakitan 1)', Nama_Penyiap: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator_Asal: 'WIP-SEW', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Keluar: 150, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Catatan: 'Supply Perakitan 1 shift pagi' },
-      { No_Slip_Keluar: 'WIP-OUT-DEMO-02', Tanggal_Keluar: ago(0), Tujuan_Perakitan: 'Perakitan 3', Nama_Peminta: 'Bambang (Perakitan 3)', Nama_Penyiap: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-003', Kode_Lokator_Asal: 'WIP-SEW', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Qty_Keluar: 90, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Catatan: 'Batch siang' }
+      { No_Slip_Keluar: 'WIP-OUT-DEMO-01', Tanggal_Keluar: ago(1), Tujuan_Perakitan: 'Perakitan 1', Nama_Peminta: 'Ibraim (Perakitan 1)', Nama_Penyiap: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-001', Kode_Lokator_Asal: 'WIP-SEW', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Keluar: 150, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Catatan: 'Supply Perakitan 1 shift pagi' },
+      { No_Slip_Keluar: 'WIP-OUT-DEMO-02', Tanggal_Keluar: ago(0), Tujuan_Perakitan: 'Perakitan 3', Nama_Peminta: 'Bambang (Perakitan 3)', Nama_Penyiap: 'Rudi Hartono (Admin Demo)', ID_WIP_Stok: 'WIP-LOT-DEMO-003', Kode_Lokator_Asal: 'WIP-SEW', Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2609103-184', Brand: 'VELOCITA', Size: '24"', Qty_Keluar: 90, Satuan: 'PCE', Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Bulk', Catatan: 'Batch siang' }
     ];
 
     const retur = [
-      { No_Retur: 'WIP-RET-DEMO-01', Tanggal_Retur: ago(1), Arah_Retur: 'Perakitan_Ke_WIP', Unit_Terkait: 'Perakitan 1', Nama_Pengirim: 'Ibraim (Perakitan 1)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', Kondisi_Barang: 'Rijek', ID_WIP_Stok: 'WIP-LOT-DEMO-005', Kode_Lokator: 'WIP-SEW-RJ', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Qty_Retur: 14, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Alasan_Retur: 'Jahitan sudut lepas perlu repair' }
+      { No_Retur: 'WIP-RET-DEMO-01', Tanggal_Retur: ago(1), Arah_Retur: 'Perakitan_Ke_WIP', Unit_Terkait: 'Perakitan 1', Nama_Pengirim: 'Ibraim (Perakitan 1)', Nama_Penerima: 'Rudi Hartono (Admin Demo)', Kondisi_Barang: 'Rijek', ID_WIP_Stok: 'WIP-LOT-DEMO-005', Kode_Lokator: 'WIP-SEW-RJ', Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_Retur: 14, Satuan: 'PCE', Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Alasan_Retur: 'Jahitan sudut lepas perlu repair' }
     ];
 
     return { stok: wipStok, plHeaders: plHeaders, plDetails: plDetails, masuk: masuk, keluar: keluar, retur: retur };
@@ -1216,8 +1216,8 @@
     // ---- DEMO HANDLERS MODUL WIP SEWING ----
     if (/^wip\./.test(action)) {
       db.wip = db.wip || seedWipDemoData();
-      const wKey = function (lok, kond, po, br, kd, dk, wrn, km, rm) {
-        return [lok, kond || 'Baik', po, br, kd, dk, wrn, (String(km || 'BE').toUpperCase() === 'PK' ? 'PK' : 'BE'), (String(rm || 'Bulk').toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk')]
+      const wKey = function (lok, kond, po, br, kd, dk, sz, wrn, km, rm) {
+        return [lok, kond || 'Baik', po, br, kd, dk, sz, wrn, (String(km || 'BE').toUpperCase() === 'PK' ? 'PK' : 'BE'), (String(rm || 'Bulk').toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk')]
           .map(function (x) { return String(x || '').trim().toUpperCase(); }).join('|');
       };
 
@@ -1247,6 +1247,7 @@
             Deskripsi: String(it.Deskripsi || '').trim(),
             No_PO_Internal: String(it.No_PO_Internal || h.No_PO_Internal || '').trim(),
             Brand: String(it.Brand || '').trim(),
+            Size: String(it.Size || '').trim(),
             Qty_Packinglist: q,
             Satuan: 'PCE',
             Kemasan: String(it.Kemasan || 'BE').toUpperCase() === 'PK' ? 'PK' : 'BE',
@@ -1332,9 +1333,9 @@
           d.Selisih = d.Qty_Aktual_Bongkar - Number(d.Qty_Packinglist || 0);
           d.Status_Item = d.Qty_Aktual_Bongkar >= Number(d.Qty_Packinglist || 0) ? 'Selesai' : 'Parsial';
 
-          const ck = wKey(lok, 'Baik', d.No_PO_Internal, d.Brand, d.Kode_Barang, d.Deskripsi, d.Warna, d.Kemasan, d.Remark);
+          const ck = wKey(lok, 'Baik', d.No_PO_Internal, d.Brand, d.Kode_Barang, d.Deskripsi, d.Size, d.Warna, d.Kemasan, d.Remark);
           let lot = db.wip.stok.find(function (s) {
-            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Warna, s.Kemasan, s.Remark) === ck;
+            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Size, s.Warna, s.Kemasan, s.Remark) === ck;
           });
           if (lot) {
             lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + qAdd;
@@ -1345,7 +1346,7 @@
           } else {
             lot = {
               ID_WIP_Stok: rndId('WIP-LOT'), Kode_Lokator: lok, Kondisi: 'Baik', Kode_Barang: d.Kode_Barang,
-              Deskripsi: d.Deskripsi, No_PO_Internal: d.No_PO_Internal, Brand: d.Brand, Qty_Saldo: qAdd,
+              Deskripsi: d.Deskripsi, No_PO_Internal: d.No_PO_Internal, Brand: d.Brand, Size: d.Size || '', Qty_Saldo: qAdd,
               Satuan: 'PCE', Kemasan: d.Kemasan || 'BE', Warna: d.Warna, Nama_Mandarin: d.Nama_Mandarin || '',
               Remark: d.Remark || 'Bulk', Harga_Satuan: Number(d.Harga_Satuan || 0), Mata_Uang: hdr.Mata_Uang || 'IDR',
               No_Packinglist: noPl, Sumber_Terakhir: 'Pabrik Solo', Updated_At: nowIso
@@ -1357,7 +1358,7 @@
             No_Terima: noTerima, Tanggal_Masuk: nowIso, Sumber_Masuk: 'Pabrik Solo', No_Packinglist: noPl,
             PL_Detail_ID: d.PL_Detail_ID, Nama_Pengirim: pengirim, Nama_Penerima: penerima, ID_WIP_Stok: lot.ID_WIP_Stok,
             Kode_Lokator_Tujuan: lok, Kode_Barang: d.Kode_Barang, Deskripsi: d.Deskripsi, No_PO_Internal: d.No_PO_Internal,
-            Brand: d.Brand, Qty_Masuk: qAdd, Satuan: 'PCE', Kemasan: d.Kemasan || 'BE', Warna: d.Warna,
+            Brand: d.Brand, Size: d.Size || '', Qty_Masuk: qAdd, Satuan: 'PCE', Kemasan: d.Kemasan || 'BE', Warna: d.Warna,
             Nama_Mandarin: d.Nama_Mandarin || '', Remark: d.Remark || 'Bulk', Harga_Satuan: Number(d.Harga_Satuan || 0), Catatan: ln.Catatan || ''
           });
         });
@@ -1382,9 +1383,9 @@
           const q = Number(it.Qty_Masuk || 0);
           if (!it.Kode_Barang || !it.Deskripsi || q <= 0) return { success: false, message: 'Baris #' + (i + 1) + ': Kode, Deskripsi & Qty (>0) wajib diisi.' };
           const itemLok = it.Kode_Lokator_Tujuan || lok;
-          const ck = wKey(itemLok, 'Baik', it.No_PO_Internal, it.Brand, it.Kode_Barang, it.Deskripsi, it.Warna, it.Kemasan, it.Remark);
+          const ck = wKey(itemLok, 'Baik', it.No_PO_Internal, it.Brand, it.Kode_Barang, it.Deskripsi, it.Size, it.Warna, it.Kemasan, it.Remark);
           let lot = db.wip.stok.find(function (s) {
-            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Warna, s.Kemasan, s.Remark) === ck;
+            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Size, s.Warna, s.Kemasan, s.Remark) === ck;
           });
           if (lot) {
             lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + q;
@@ -1393,7 +1394,7 @@
           } else {
             lot = {
               ID_WIP_Stok: rndId('WIP-LOT'), Kode_Lokator: itemLok, Kondisi: 'Baik', Kode_Barang: it.Kode_Barang,
-              Deskripsi: it.Deskripsi, No_PO_Internal: it.No_PO_Internal || '', Brand: it.Brand || '', Qty_Saldo: q,
+              Deskripsi: it.Deskripsi, No_PO_Internal: it.No_PO_Internal || '', Brand: it.Brand || '', Size: it.Size || '', Qty_Saldo: q,
               Satuan: 'PCE', Kemasan: it.Kemasan === 'PK' ? 'PK' : 'BE', Warna: it.Warna || '', Nama_Mandarin: it.Nama_Mandarin || '',
               Remark: String(it.Remark || 'Bulk').toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk',
               Harga_Satuan: 0, Mata_Uang: 'IDR', No_Packinglist: noTerima, Sumber_Terakhir: sumber, Updated_At: nowIso
@@ -1403,7 +1404,7 @@
           const row = {
             No_Terima: noTerima, Tanggal_Masuk: nowIso, Sumber_Masuk: sumber, No_Packinglist: '-', PL_Detail_ID: '',
             Nama_Pengirim: pengirim, Nama_Penerima: penerima, ID_WIP_Stok: lot.ID_WIP_Stok, Kode_Lokator_Tujuan: itemLok,
-            Kode_Barang: it.Kode_Barang, Deskripsi: it.Deskripsi, No_PO_Internal: it.No_PO_Internal || '', Brand: it.Brand || '',
+            Kode_Barang: it.Kode_Barang, Deskripsi: it.Deskripsi, No_PO_Internal: it.No_PO_Internal || '', Brand: it.Brand || '', Size: it.Size || '',
             Qty_Masuk: q, Satuan: 'PCE', Kemasan: lot.Kemasan, Warna: it.Warna || '', Nama_Mandarin: it.Nama_Mandarin || '',
             Remark: lot.Remark, Harga_Satuan: 0, Catatan: it.Catatan || data.Catatan || ''
           };
@@ -1430,7 +1431,7 @@
             No_Slip_Keluar: noSlip, Tanggal_Keluar: nowIso, Tujuan_Perakitan: data.Tujuan_Perakitan,
             Nama_Peminta: data.Nama_Peminta, Nama_Penyiap: data.Nama_Penyiap, ID_WIP_Stok: lot.ID_WIP_Stok,
             Kode_Lokator_Asal: lot.Kode_Lokator, Kode_Barang: lot.Kode_Barang, Deskripsi: lot.Deskripsi,
-            No_PO_Internal: lot.No_PO_Internal, Brand: lot.Brand, Qty_Keluar: q, Satuan: 'PCE',
+            No_PO_Internal: lot.No_PO_Internal, Brand: lot.Brand, Size: lot.Size || '', Qty_Keluar: q, Satuan: 'PCE',
             Kemasan: lot.Kemasan || 'BE', Warna: lot.Warna, Nama_Mandarin: lot.Nama_Mandarin || '',
             Remark: lot.Remark || 'Bulk', Catatan: it.Catatan || data.Catatan || ''
           };
@@ -1461,9 +1462,9 @@
         if (data.Arah_Retur === 'Perakitan_Ke_WIP') {
           const kondisi = String(data.Kondisi_Barang || 'Baik').toLowerCase() === 'rijek' ? 'Rijek' : 'Baik';
           const lok = data.Kode_Lokator || (kondisi === 'Rijek' ? 'WIP-SEW-RJ' : 'WIP-SEW');
-          const ck = wKey(lok, kondisi, data.No_PO_Internal, data.Brand, data.Kode_Barang, data.Deskripsi, data.Warna, data.Kemasan, data.Remark);
+          const ck = wKey(lok, kondisi, data.No_PO_Internal, data.Brand, data.Kode_Barang, data.Deskripsi, data.Size, data.Warna, data.Kemasan, data.Remark);
           let lot = db.wip.stok.find(function (s) {
-            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Warna, s.Kemasan, s.Remark) === ck;
+            return wKey(s.Kode_Lokator, s.Kondisi, s.No_PO_Internal, s.Brand, s.Kode_Barang, s.Deskripsi, s.Size, s.Warna, s.Kemasan, s.Remark) === ck;
           });
           if (lot) {
             lot.Qty_Saldo = Number(lot.Qty_Saldo || 0) + q;
@@ -1472,7 +1473,7 @@
           } else {
             lot = {
               ID_WIP_Stok: rndId('WIP-LOT'), Kode_Lokator: lok, Kondisi: kondisi, Kode_Barang: data.Kode_Barang,
-              Deskripsi: data.Deskripsi, No_PO_Internal: data.No_PO_Internal || '', Brand: data.Brand || '',
+              Deskripsi: data.Deskripsi, No_PO_Internal: data.No_PO_Internal || '', Brand: data.Brand || '', Size: data.Size || '',
               Qty_Saldo: q, Satuan: 'PCE', Kemasan: data.Kemasan === 'PK' ? 'PK' : 'BE', Warna: data.Warna || '',
               Nama_Mandarin: data.Nama_Mandarin || '', Remark: data.Remark === 'Allowance' ? 'Allowance' : 'Bulk',
               Harga_Satuan: Number(data.Harga_Satuan || 0), Mata_Uang: 'IDR', No_Packinglist: noRet,
@@ -1494,7 +1495,7 @@
             No_Retur: noRet, Tanggal_Retur: nowIso, Arah_Retur: 'WIP_Ke_Sewing', Unit_Terkait: data.Unit_Terkait,
             Nama_Pengirim: data.Nama_Pengirim, Nama_Penerima: data.Nama_Penerima, Kondisi_Barang: data.Kondisi_Barang || lot.Kondisi,
             ID_WIP_Stok: lot.ID_WIP_Stok, Kode_Lokator: lot.Kode_Lokator, Kode_Barang: lot.Kode_Barang,
-            Deskripsi: lot.Deskripsi, No_PO_Internal: lot.No_PO_Internal, Brand: lot.Brand, Qty_Retur: q,
+            Deskripsi: lot.Deskripsi, No_PO_Internal: lot.No_PO_Internal, Brand: lot.Brand, Size: lot.Size || '', Qty_Retur: q,
             Satuan: 'PCE', Kemasan: lot.Kemasan || 'BE', Warna: lot.Warna, Nama_Mandarin: lot.Nama_Mandarin || '',
             Remark: lot.Remark || 'Bulk', Alasan_Retur: data.Alasan_Retur || ''
           };

@@ -58,7 +58,7 @@
     'Lokator_Asal', 'Lokator_Tujuan', 'ID_Stok', 'ID_Stok_Asal', 'ID_Stok_Tujuan', 'Kode_Line',
     'No_Terima', 'No_Slip_Keluar', 'No_Retur', 'No_Mutasi', 'No_STO', 'STO_Detail_ID',
     'ID_WIP_Stok', 'Tujuan_Perakitan', 'Arah_Retur', 'Unit_Terkait', 'Nama_Pengirim', 'Nama_Penerima',
-    'Brand', 'Deskripsi', 'Nama_Mandarin', 'Ukuran', 'Warna', 'Satuan', 'Kontak', 'User_ID', 'Username'
+    'Brand', 'Deskripsi', 'Nama_Mandarin', 'Ukuran', 'Size', 'Warna', 'Satuan', 'Kontak', 'User_ID', 'Username'
   ];
 
   function normalizeRows(rows) {
