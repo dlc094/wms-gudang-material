@@ -52,10 +52,10 @@
   let _returFormIn = {
     unit: 'Perakitan 1', kondisi: 'Baik', lokTujuan: 'WIP-SEW',
     pengirim: '', penerima: '', kode: '', deskripsi: '', po: '', brand: '', size: '',
-    qty: '', kemasan: 'BE', warna: '', mandarin: '', remark: 'Bulk', alasan: ''
+    qty: '', kemasan: 'BE', jumlahKemasan: '', warna: '', mandarin: '', remark: 'Bulk', alasan: ''
   };
   let _returFormOut = {
-    unit: 'Sewing Line 1', idStok: '', pengirim: '', penerima: '', qty: '', alasan: ''
+    unit: 'Sewing Line 1', idStok: '', pengirim: '', penerima: '', qty: '', jumlahKemasan: '', alasan: ''
   };
 
   // --------------------------------------------------------------------------
@@ -132,6 +132,7 @@
       Qty_Masuk: '',
       Qty_Packinglist: '',
       Kemasan: 'BE',
+      Jumlah_Kemasan: '',
       Warna: '',
       Nama_Mandarin: '',
       Remark: 'Bulk',
@@ -156,10 +157,12 @@
       ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800 border border-red-200">Rijek</span>'
       : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">Baik</span>';
   }
-  function kemasanPill(k) {
-    return String(k || 'BE').toUpperCase() === 'PK'
-      ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-data font-bold bg-purple-100 text-purple-800">PK</span>'
-      : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-data font-bold bg-indigo-100 text-indigo-800">BE</span>';
+  function kemasanPill(k, jml) {
+    const jenis = String(k || 'BE').toUpperCase() === 'PK' ? 'PK' : 'BE';
+    const cls = jenis === 'PK' ? 'bg-purple-100 text-purple-800' : 'bg-indigo-100 text-indigo-800';
+    const n = Number(jml || 0);
+    const label = n > 0 ? (num(n) + ' ' + jenis) : jenis;
+    return `<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-data font-bold ${cls}">${label}</span>`;
   }
   function remarkPill(r) {
     return String(r || 'Bulk') === 'Allowance'
@@ -359,7 +362,7 @@
                   <div class="flex items-center gap-1.5">
                     <span class="font-mono-data font-bold text-xs">${esc(s.Kode_Lokator)}</span>
                     ${kondisiPill(s.Kondisi)}
-                    ${kemasanPill(s.Kemasan)}
+                    ${kemasanPill(s.Kemasan, s.Jumlah_Kemasan)}
                     ${remarkPill(s.Remark)}
                   </div>
                   <span class="font-mono-data font-extrabold text-sm text-emerald-700">${num(s.Qty_Saldo)} PCE</span>
@@ -416,7 +419,7 @@
                       <div class="text-[11px] text-slate-500">${esc(s.Nama_Mandarin || '-')}</div>
                     </td>
                     <td class="px-3 py-2.5 whitespace-nowrap space-x-1">
-                      ${kemasanPill(s.Kemasan)}
+                      ${kemasanPill(s.Kemasan, s.Jumlah_Kemasan)}
                       ${remarkPill(s.Remark)}
                     </td>
                     <td class="px-3 py-2.5">
@@ -459,7 +462,7 @@
       Brand: lot.Brand,
       Kode_Barang: lot.Kode_Barang,
       Deskripsi: lot.Deskripsi + (lot.Nama_Mandarin ? ' / ' + lot.Nama_Mandarin : ''),
-      Ukuran: 'Size ' + (lot.Size || '-') + ' • ' + (lot.Kemasan || 'BE') + ' (' + (lot.Remark || 'Bulk') + ')',
+      Ukuran: 'Size ' + (lot.Size || '-') + ' • ' + (Number(lot.Jumlah_Kemasan || 0) > 0 ? num(lot.Jumlah_Kemasan) + ' ' : '') + (lot.Kemasan || 'BE') + ' (' + (lot.Remark || 'Bulk') + ')',
       Warna: lot.Warna,
       Qty_Saldo: lot.Qty_Saldo,
       Satuan: 'PCE'
@@ -773,8 +776,9 @@
             <th class="px-2 py-2 w-20">Size *</th>
             <th class="px-2 py-2">Warna</th>
             <th class="px-2 py-2">Nama Mandarin</th>
-            <th class="px-2 py-2 w-20">Kemasan</th>
-            <th class="px-2 py-2 w-24">Remark</th>
+            <th class="px-2 py-2 w-24">Jns Kemasan</th>
+            <th class="px-2 py-2 w-24">Jml Kemasan</th>
+            <th class="px-2 py-2 w-28">Remark</th>
             <th class="px-2 py-2 w-24">QTY (PCE) *</th>
             <th class="px-2 py-2 w-28">Harga Satuan *</th>
             <th class="px-2 py-2 text-right">Subtotal</th>
@@ -794,13 +798,14 @@
                 <td class="p-1.5"><input value="${esc(it.Warna)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Warna',this.value)" placeholder="Warna" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
                 <td class="p-1.5"><input value="${esc(it.Nama_Mandarin)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Nama_Mandarin',this.value)" placeholder="中文名" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
                 <td class="p-1.5">
-                  <select onchange="WMSViewsWip.updatePlFormCell(${idx},'Kemasan',this.value)" class="w-16 h-8 rounded border-border-structural font-mono-data text-[11px]">
+                  <select onchange="WMSViewsWip.updatePlFormCell(${idx},'Kemasan',this.value)" class="w-20 h-8 py-0 pl-2 pr-6 rounded border-border-structural font-mono-data font-bold text-[11px]">
                     <option value="BE" ${it.Kemasan !== 'PK' ? 'selected' : ''}>BE</option>
                     <option value="PK" ${it.Kemasan === 'PK' ? 'selected' : ''}>PK</option>
                   </select>
                 </td>
+                <td class="p-1.5"><input type="number" min="0" step="any" value="${esc(it.Jumlah_Kemasan)}" oninput="WMSViewsWip.updatePlFormCell(${idx},'Jumlah_Kemasan',this.value)" placeholder="0" class="w-20 h-8 rounded border-border-structural font-mono-data text-[11px]" /></td>
                 <td class="p-1.5">
-                  <select onchange="WMSViewsWip.updatePlFormCell(${idx},'Remark',this.value)" class="w-24 h-8 rounded border-border-structural text-[11px]">
+                  <select onchange="WMSViewsWip.updatePlFormCell(${idx},'Remark',this.value)" class="w-28 h-8 py-0 pl-2 pr-6 rounded border-border-structural text-[11px]">
                     <option value="Bulk" ${it.Remark !== 'Allowance' ? 'selected' : ''}>Bulk</option>
                     <option value="Allowance" ${it.Remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
                   </select>
@@ -867,8 +872,8 @@
 
   function downloadPlSoloTemplate(fmt) {
     const sample = [
-      { Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_PCE: 450, Kemasan: 'BE', Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500 },
-      { Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '24"', Qty_PCE: 120, Kemasan: 'PK', Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500 }
+      { Kode_Barang: 'WIP-BA-001', Deskripsi: 'Body Atas', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '20"', Qty_PCE: 450, Jenis_Kemasan: 'BE', Jumlah_Kemasan: 9, Warna: 'JET BLACK', Nama_Mandarin: '上箱体', Remark: 'Bulk', Harga_Satuan: 18500 },
+      { Kode_Barang: 'WIP-SSW-003', Deskripsi: 'Sensowei', No_PO_Internal: 'QH-2610118', Brand: 'AEROSTRIDE', Size: '24"', Qty_PCE: 120, Jenis_Kemasan: 'PK', Jumlah_Kemasan: 4, Warna: 'MINT GREEN', Nama_Mandarin: '伸缩围', Remark: 'Allowance', Harga_Satuan: 12500 }
     ];
     if (global.DocEngineUI && global.DocEngineUI.exportRowsToFile) {
       global.DocEngineUI.exportRowsToFile(sample, 'Template_Packinglist_Solo_WIP_Sewing', fmt || 'xlsx');
@@ -905,7 +910,8 @@
             Brand: String(pick(r, ['Brand', 'Merek'])).trim(),
             Size: String(pick(r, ['Size', 'Ukuran'])).trim(),
             Qty_Packinglist: Number(pick(r, ['Qty_PCE', 'Qty_Packinglist', 'QTY', 'Qty']) || 0),
-            Kemasan: String(pick(r, ['Kemasan', 'Pack']) || 'BE').trim().toUpperCase() === 'PK' ? 'PK' : 'BE',
+            Kemasan: String(pick(r, ['Jenis_Kemasan', 'Jenis Kemasan', 'Kemasan', 'Pack']) || 'BE').trim().toUpperCase() === 'PK' ? 'PK' : 'BE',
+            Jumlah_Kemasan: Number(pick(r, ['Jumlah_Kemasan', 'Jumlah Kemasan', 'Jml_Kemasan', 'Jml Kemasan', 'Total Kemasan']) || 0),
             Warna: String(pick(r, ['Warna', 'Color'])).trim(),
             Nama_Mandarin: String(pick(r, ['Nama_Mandarin', 'Nama Mandarin', 'Mandarin'])).trim(),
             Remark: String(pick(r, ['Remark', 'Keterangan']) || 'Bulk').trim().toLowerCase() === 'allowance' ? 'Allowance' : 'Bulk',
@@ -959,6 +965,7 @@
                 <th class="px-3 py-2.5">PO / Size / Warna</th>
                 <th class="px-3 py-2.5 text-right">Qty PL</th>
                 <th class="px-3 py-2.5 text-right">Sudah Masuk</th>
+                <th class="px-3 py-2.5 w-24">Jml Kemasan</th>
                 <th class="px-3 py-2.5 w-28">Qty Terima (PCE)</th>
                 <th class="px-3 py-2.5 w-44">Lokator Gudang WIP</th>
               </tr>
@@ -974,10 +981,13 @@
                     </td>
                     <td class="px-3 py-2">
                       <div class="font-mono-data text-[11px]">${esc(d.No_PO_Internal || '-')} • <strong>${esc(d.Size || '-')}</strong> • ${esc(d.Warna || '-')}</div>
-                      <div class="mt-0.5 space-x-1">${kemasanPill(d.Kemasan)} ${remarkPill(d.Remark)}</div>
+                      <div class="mt-0.5 space-x-1">${kemasanPill(d.Kemasan, d.Jumlah_Kemasan)} ${remarkPill(d.Remark)}</div>
                     </td>
                     <td class="px-3 py-2 font-mono-data text-right font-bold">${num(d.Qty_Packinglist)}</td>
                     <td class="px-3 py-2 font-mono-data text-right text-emerald-700 font-bold">${num(d.Qty_Aktual_Bongkar)}</td>
+                    <td class="px-3 py-2">
+                      <input type="number" min="0" step="any" value="${Number(d.Jumlah_Kemasan || 0)}" class="wip-unld-kem w-full h-9 rounded-lg border-border-structural font-mono-data text-xs" />
+                    </td>
                     <td class="px-3 py-2">
                       <input type="number" min="0" step="any" value="${sisa}" class="wip-unld-qty w-full h-9 rounded-lg border-border-structural font-mono-data font-bold text-xs" />
                     </td>
@@ -1016,6 +1026,7 @@
         lines.push({
           PL_Detail_ID: tr.getAttribute('data-wip-unld-row'),
           Qty_Aktual_Input: q,
+          Jumlah_Kemasan: Number((tr.querySelector('.wip-unld-kem') && tr.querySelector('.wip-unld-kem').value) || 0),
           Kode_Lokator_Tujuan: tr.querySelector('.wip-unld-lok').value
         });
       }
@@ -1076,7 +1087,7 @@
                   <td class="px-3 py-2"><div class="font-mono-data font-bold">${esc(d.Kode_Barang)}</div><div class="text-[11px] text-slate-500">${esc(d.Deskripsi)}</div></td>
                   <td class="px-3 py-2"><div class="font-mono-data">${esc(d.No_PO_Internal || '-')}</div><div class="text-[11px] text-slate-500">${esc(d.Brand || '-')}</div></td>
                   <td class="px-3 py-2"><div><span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono-data text-[10px] font-bold mr-1">${esc(d.Size || '-')}</span>${esc(d.Warna || '-')}</div><div class="text-[11px] text-slate-500">${esc(d.Nama_Mandarin || '-')}</div></td>
-                  <td class="px-3 py-2 space-x-1">${kemasanPill(d.Kemasan)} ${remarkPill(d.Remark)}</td>
+                  <td class="px-3 py-2 space-x-1">${kemasanPill(d.Kemasan, d.Jumlah_Kemasan)} ${remarkPill(d.Remark)}</td>
                   <td class="px-3 py-2 font-mono-data text-right font-bold">${num(d.Qty_Packinglist)} PCE</td>
                   <td class="px-3 py-2 font-mono-data text-right font-bold text-emerald-700">${num(d.Qty_Aktual_Bongkar)} PCE</td>
                   ${showPrice ? `<td class="px-3 py-2 font-mono-data text-right">${rp(d.Harga_Satuan, hdr.Mata_Uang)}</td><td class="px-3 py-2 font-mono-data text-right font-bold">${rp(d.Subtotal_Harga, hdr.Mata_Uang)}</td>` : ''}
@@ -1190,8 +1201,9 @@
                     <th class="px-2 py-2 w-20">Size *</th>
                     <th class="px-2 py-2">Warna</th>
                     <th class="px-2 py-2">Nama Mandarin</th>
-                    <th class="px-2 py-2 w-20">Kemasan</th>
-                    <th class="px-2 py-2 w-24">Remark</th>
+                    <th class="px-2 py-2 w-24">Jns Kemasan</th>
+                    <th class="px-2 py-2 w-24">Jml Kemasan</th>
+                    <th class="px-2 py-2 w-28">Remark</th>
                     <th class="px-2 py-2 w-24">QTY (PCE) *</th>
                     <th class="px-2 py-2 w-8"></th>
                   </tr>
@@ -1208,13 +1220,14 @@
                         <td class="p-1.5"><input value="${esc(it.Warna)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Warna',this.value)" placeholder="Warna" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
                         <td class="p-1.5"><input value="${esc(it.Nama_Mandarin)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Nama_Mandarin',this.value)" placeholder="中文名" class="w-24 h-8 rounded border-border-structural text-[11px]" /></td>
                         <td class="p-1.5">
-                          <select onchange="WMSViewsWip.updateMasukCell(${idx},'Kemasan',this.value)" class="w-16 h-8 rounded border-border-structural font-mono-data text-[11px]">
+                          <select onchange="WMSViewsWip.updateMasukCell(${idx},'Kemasan',this.value)" class="w-20 h-8 py-0 pl-2 pr-6 rounded border-border-structural font-mono-data font-bold text-[11px]">
                             <option value="BE" ${it.Kemasan !== 'PK' ? 'selected' : ''}>BE</option>
                             <option value="PK" ${it.Kemasan === 'PK' ? 'selected' : ''}>PK</option>
                           </select>
                         </td>
+                        <td class="p-1.5"><input type="number" min="0" step="any" value="${esc(it.Jumlah_Kemasan)}" oninput="WMSViewsWip.updateMasukCell(${idx},'Jumlah_Kemasan',this.value)" placeholder="0" class="w-20 h-8 rounded border-border-structural font-mono-data text-[11px]" /></td>
                         <td class="p-1.5">
-                          <select onchange="WMSViewsWip.updateMasukCell(${idx},'Remark',this.value)" class="w-24 h-8 rounded border-border-structural text-[11px]">
+                          <select onchange="WMSViewsWip.updateMasukCell(${idx},'Remark',this.value)" class="w-28 h-8 py-0 pl-2 pr-6 rounded border-border-structural text-[11px]">
                             <option value="Bulk" ${it.Remark !== 'Allowance' ? 'selected' : ''}>Bulk</option>
                             <option value="Allowance" ${it.Remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
                           </select>
@@ -1269,7 +1282,7 @@
                       <td class="px-3 py-2.5 text-[11px]"><div><strong>Kirim:</strong> ${esc(m.Nama_Pengirim || '-')}</div><div><strong>Terima:</strong> ${esc(m.Nama_Penerima || '-')}</div></td>
                       <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(m.Kode_Barang)}</div><div class="text-[11px] text-on-surface-variant">${esc(m.Deskripsi)}${m.Nama_Mandarin ? ' • ' + esc(m.Nama_Mandarin) : ''}</div></td>
                       <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data font-bold">${esc(m.No_PO_Internal || '-')} • ${esc(m.Size || '-')}</div><div>${esc(m.Brand || '-')} • ${esc(m.Warna || '-')}</div></td>
-                      <td class="px-3 py-2.5 space-x-1">${kemasanPill(m.Kemasan)} ${remarkPill(m.Remark)}</td>
+                      <td class="px-3 py-2.5 space-x-1">${kemasanPill(m.Kemasan, m.Jumlah_Kemasan)} ${remarkPill(m.Remark)}</td>
                       <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-emerald-700">+${num(m.Qty_Masuk)} PCE</td>
                       <td class="px-3 py-2.5 text-right"><button onclick="WMSViewsWip.printTandaTerima('${esc(m.No_Terima)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold inline-flex items-center gap-1"><span class="material-symbols-outlined text-[15px]">print</span>Cetak</button></td>
                     </tr>`;
@@ -1412,7 +1425,7 @@
                         <div class="flex flex-wrap items-center gap-1.5">
                           <span class="font-mono-data font-bold text-xs text-on-surface">${esc(lot.Kode_Barang)}</span>
                           <span class="text-xs font-semibold text-on-surface">${esc(lot.Deskripsi)}</span>
-                          ${kemasanPill(lot.Kemasan)}
+                          ${kemasanPill(lot.Kemasan, lot.Jumlah_Kemasan)}
                           ${remarkPill(lot.Remark)}
                         </div>
                         <div class="text-[11px] text-on-surface-variant mt-0.5">
@@ -1470,9 +1483,11 @@
                       <div class="p-2.5 rounded-lg bg-slate-50 border border-border-table flex items-center justify-between gap-2">
                         <div class="min-w-0">
                           <div class="font-mono-data font-bold text-xs truncate">${esc(c.Kode_Barang)} — ${esc(c.Deskripsi)}</div>
-                          <div class="text-[10px] text-slate-500">${esc(c.No_PO_Internal || '-')} • Size ${esc(c.Size || '-')} • ${esc(c.Warna || '-')} • ${esc(c.Kemasan)} • Saldo: ${num(c.Max_Saldo)} PCE</div>
+                          <div class="text-[10px] text-slate-500">${esc(c.No_PO_Internal || '-')} • Size ${esc(c.Size || '-')} • ${esc(c.Warna || '-')} • ${Number(c.Max_Kemasan || 0) > 0 ? num(c.Max_Kemasan) + ' ' : ''}${esc(c.Kemasan)} • Saldo: ${num(c.Max_Saldo)} PCE</div>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
+                          <input type="number" min="0" step="any" value="${esc(c.Jumlah_Kemasan)}" oninput="WMSViewsWip.updateKeluarCartKemasan(${idx},this.value)" title="Jumlah Kemasan (${esc(c.Kemasan)})" placeholder="0" class="w-14 h-8 rounded border-border-structural font-mono-data text-xs" />
+                          <span class="text-[10px] font-bold text-indigo-700">${esc(c.Kemasan)}</span>
                           <input type="number" required min="1" max="${c.Max_Saldo}" step="any" value="${esc(c.Qty_Keluar)}" oninput="WMSViewsWip.updateKeluarCartQty(${idx},this.value)" class="w-20 h-8 rounded border-border-structural font-mono-data font-bold text-xs" />
                           <span class="text-[10px] font-bold text-slate-500">PCE</span>
                           <button type="button" onclick="WMSViewsWip.removeKeluarCart(${idx})" class="text-slate-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">close</span></button>
@@ -1518,7 +1533,7 @@
                       <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">${esc(k.Tujuan_Perakitan)}</span></td>
                       <td class="px-3 py-2.5 text-[11px]"><div><strong>Minta:</strong> ${esc(k.Nama_Peminta)}</div><div><strong>Siap:</strong> ${esc(k.Nama_Penyiap)}</div></td>
                       <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(k.Kode_Barang)}</div><div class="text-[11px] text-on-surface-variant">${esc(k.Deskripsi)}${k.Nama_Mandarin ? ' • ' + esc(k.Nama_Mandarin) : ''}</div></td>
-                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(k.No_PO_Internal || '-')} • <strong>${esc(k.Size || '-')}</strong> • ${esc(k.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(k.Kemasan)} ${remarkPill(k.Remark)}</div></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(k.No_PO_Internal || '-')} • <strong>${esc(k.Size || '-')}</strong> • ${esc(k.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(k.Kemasan, k.Jumlah_Kemasan)} ${remarkPill(k.Remark)}</div></td>
                       <td class="px-3 py-2.5 font-mono-data text-right font-extrabold text-secondary-container">-${num(k.Qty_Keluar)} PCE</td>
                       <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
                         <button onclick="WMSViewsWip.printSlipKeluar('${esc(k.No_Slip_Keluar)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold">Slip</button>
@@ -1567,6 +1582,8 @@
       Size: lot.Size || '',
       Warna: lot.Warna,
       Kemasan: lot.Kemasan || 'BE',
+      Max_Kemasan: Number(lot.Jumlah_Kemasan || 0),
+      Jumlah_Kemasan: Number(lot.Jumlah_Kemasan || 0),
       Max_Saldo: Number(lot.Qty_Saldo || 0),
       Qty_Keluar: Number(lot.Qty_Saldo || 0)
     });
@@ -1574,6 +1591,9 @@
   }
   function updateKeluarCartQty(idx, val) {
     if (_keluarCart[idx]) _keluarCart[idx].Qty_Keluar = val;
+  }
+  function updateKeluarCartKemasan(idx, val) {
+    if (_keluarCart[idx]) _keluarCart[idx].Jumlah_Kemasan = val;
   }
   function removeKeluarCart(idx) { _keluarCart.splice(idx, 1); render(); }
   function clearKeluarCart() { _keluarCart = []; render(); }
@@ -1596,7 +1616,7 @@
       Nama_Peminta: _keluarForm.peminta.trim(),
       Nama_Penyiap: _keluarForm.penyiap.trim(),
       Catatan: _keluarForm.catatan.trim(),
-      items: _keluarCart.map(function (c) { return { ID_WIP_Stok: c.ID_WIP_Stok, Qty_Keluar: Number(c.Qty_Keluar) }; })
+      items: _keluarCart.map(function (c) { return { ID_WIP_Stok: c.ID_WIP_Stok, Qty_Keluar: Number(c.Qty_Keluar), Jumlah_Kemasan: Number(c.Jumlah_Kemasan || 0) }; })
     });
     if (!res.success) {
       global.WMSApp.toast(res.message || 'Gagal menyimpan pengeluaran WIP.', 'error');
@@ -1769,22 +1789,26 @@
                     <input value="${esc(_returFormIn.mandarin)}" oninput="WMSViewsWip.setReturInField('mandarin',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-bold mb-1">Kemasan</label>
-                    <select onchange="WMSViewsWip.setReturInField('kemasan',this.value,true)" class="w-full h-9 rounded-lg border-border-structural font-mono-data text-xs">
+                    <label class="block text-[11px] font-bold mb-1">Jenis Kemasan</label>
+                    <select onchange="WMSViewsWip.setReturInField('kemasan',this.value,true)" class="w-full h-9 py-0 pl-2 pr-6 rounded-lg border-border-structural font-mono-data text-xs">
                       <option value="BE" ${_returFormIn.kemasan !== 'PK' ? 'selected' : ''}>BE</option>
                       <option value="PK" ${_returFormIn.kemasan === 'PK' ? 'selected' : ''}>PK</option>
                     </select>
                   </div>
                   <div>
+                    <label class="block text-[11px] font-bold mb-1">Jumlah Kemasan</label>
+                    <input type="number" min="0" step="any" value="${esc(_returFormIn.jumlahKemasan)}" oninput="WMSViewsWip.setReturInField('jumlahKemasan',this.value,true)" placeholder="0" class="w-full h-9 rounded-lg border-border-structural font-mono-data text-xs" />
+                  </div>
+                  <div>
                     <label class="block text-[11px] font-bold mb-1">Remark</label>
-                    <select onchange="WMSViewsWip.setReturInField('remark',this.value,true)" class="w-full h-9 rounded-lg border-border-structural text-xs">
+                    <select onchange="WMSViewsWip.setReturInField('remark',this.value,true)" class="w-full h-9 py-0 pl-2 pr-6 rounded-lg border-border-structural text-xs">
                       <option value="Bulk" ${_returFormIn.remark !== 'Allowance' ? 'selected' : ''}>Bulk</option>
                       <option value="Allowance" ${_returFormIn.remark === 'Allowance' ? 'selected' : ''}>Allowance</option>
                     </select>
                   </div>
-                  <div>
+                  <div class="col-span-2 sm:col-span-4">
                     <label class="block text-[11px] font-bold mb-1">Alasan Retur *</label>
-                    <input required value="${esc(_returFormIn.alasan)}" oninput="WMSViewsWip.setReturInField('alasan',this.value,true)" placeholder="Sisa / Jahitan lepas..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
+                    <input required value="${esc(_returFormIn.alasan)}" oninput="WMSViewsWip.setReturInField('alasan',this.value,true)" placeholder="Sisa produksi / Jahitan lepas..." class="w-full h-9 rounded-lg border-border-structural text-xs" />
                   </div>
                 </div>
 
@@ -1818,7 +1842,7 @@
                             <span class="font-mono-data font-bold text-xs">${esc(lot.Kode_Barang)}</span>
                             <span class="text-xs font-semibold">${esc(lot.Deskripsi)}</span>
                             ${kondisiPill(lot.Kondisi)}
-                            ${kemasanPill(lot.Kemasan)}
+                            ${kemasanPill(lot.Kemasan, lot.Jumlah_Kemasan)}
                           </div>
                           <div class="text-[11px] text-slate-500 mt-0.5">${esc(lot.Kode_Lokator)} • PO: ${esc(lot.No_PO_Internal || '-')} • Size: <strong>${esc(lot.Size || '-')}</strong> • ${esc(lot.Warna || '-')} • Sumber: ${esc(lot.Sumber_Terakhir || '-')}</div>
                         </div>
@@ -1852,9 +1876,15 @@
                   </div>
                 ` : '<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">Pilih lot stok di panel kiri terlebih dahulu.</div>'}
 
-                <div>
-                  <label class="block text-[11px] font-bold mb-1">QTY Retur (PCE) *</label>
-                  <input required type="number" min="1" max="${selectedLotOut ? selectedLotOut.Qty_Saldo : ''}" step="any" value="${esc(_returFormOut.qty)}" oninput="WMSViewsWip.setReturOutField('qty',this.value,true)" placeholder="Masukkan jumlah PCE" class="w-full h-10 rounded-lg border-border-structural font-mono-data font-bold text-xs" />
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">QTY Retur (PCE) *</label>
+                    <input required type="number" min="1" max="${selectedLotOut ? selectedLotOut.Qty_Saldo : ''}" step="any" value="${esc(_returFormOut.qty)}" oninput="WMSViewsWip.setReturOutField('qty',this.value,true)" placeholder="Jumlah PCE" class="w-full h-10 rounded-lg border-border-structural font-mono-data font-bold text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold mb-1">Jumlah Kemasan (${selectedLotOut ? esc(selectedLotOut.Kemasan || 'BE') : 'BE/PK'})</label>
+                    <input type="number" min="0" step="any" value="${esc(_returFormOut.jumlahKemasan)}" oninput="WMSViewsWip.setReturOutField('jumlahKemasan',this.value,true)" placeholder="0" class="w-full h-10 rounded-lg border-border-structural font-mono-data text-xs" />
+                  </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1924,7 +1954,7 @@
                       <td class="px-3 py-2.5">${kondisiPill(r.Kondisi_Barang)}</td>
                       <td class="px-3 py-2.5 text-[11px]"><div><strong>Kirim:</strong> ${esc(r.Nama_Pengirim)}</div><div><strong>Terima:</strong> ${esc(r.Nama_Penerima)}</div></td>
                       <td class="px-3 py-2.5"><div class="font-mono-data font-bold">${esc(r.Kode_Barang)}</div><div class="text-[11px] text-slate-500">${esc(r.Deskripsi)}</div></td>
-                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(r.No_PO_Internal || '-')} • <strong>${esc(r.Size || '-')}</strong> • ${esc(r.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(r.Kemasan)} ${remarkPill(r.Remark)}</div></td>
+                      <td class="px-3 py-2.5 text-[11px]"><div class="font-mono-data">${esc(r.No_PO_Internal || '-')} • <strong>${esc(r.Size || '-')}</strong> • ${esc(r.Warna || '-')}</div><div class="mt-0.5 space-x-1">${kemasanPill(r.Kemasan, r.Jumlah_Kemasan)} ${remarkPill(r.Remark)}</div></td>
                       <td class="px-3 py-2.5 font-mono-data text-right font-extrabold ${isIn ? 'text-emerald-700' : 'text-red-700'}">${isIn ? '+' : '-'}${num(r.Qty_Retur)} PCE</td>
                       <td class="px-3 py-2.5 text-[11px] max-w-[180px]">${esc(r.Alasan_Retur || '-')}</td>
                       <td class="px-3 py-2.5 text-right"><button onclick="WMSViewsWip.printBuktiRetur('${esc(r.No_Retur)}')" class="h-8 px-2.5 rounded-lg border border-border-structural hover:bg-slate-50 text-[11px] font-bold">Bukti</button></td>
@@ -1972,7 +2002,10 @@
   function selectReturOutLot(lotId) {
     _returFormOut.idStok = lotId;
     const lot = (getWipState().stok || []).find(function (s) { return sameKey(s.ID_WIP_Stok, lotId); });
-    if (lot) _returFormOut.qty = String(lot.Qty_Saldo || '');
+    if (lot) {
+      _returFormOut.qty = String(lot.Qty_Saldo || '');
+      _returFormOut.jumlahKemasan = String(lot.Jumlah_Kemasan || '');
+    }
     render();
   }
   function setReturLotFilter(k, v) {
@@ -2010,6 +2043,7 @@
       Size: _returFormIn.size.trim(),
       Qty_Retur: Number(_returFormIn.qty || 0),
       Kemasan: _returFormIn.kemasan,
+      Jumlah_Kemasan: Number(_returFormIn.jumlahKemasan || 0),
       Warna: _returFormIn.warna.trim(),
       Nama_Mandarin: _returFormIn.mandarin.trim(),
       Remark: _returFormIn.remark,
@@ -2021,6 +2055,7 @@
       return;
     }
     _returFormIn.qty = '';
+    _returFormIn.jumlahKemasan = '';
     _returFormIn.alasan = '';
     global.WMSApp.toast(res.message, 'success');
     await global.WMSApp.refreshData(false);
@@ -2039,6 +2074,7 @@
       Nama_Pengirim: _returFormOut.pengirim.trim(),
       Nama_Penerima: _returFormOut.penerima.trim(),
       Qty_Retur: Number(_returFormOut.qty || 0),
+      Jumlah_Kemasan: Number(_returFormOut.jumlahKemasan || 0),
       Alasan_Retur: _returFormOut.alasan.trim()
     });
     if (!res.success) {
@@ -2048,6 +2084,7 @@
     }
     _returFormOut.idStok = '';
     _returFormOut.qty = '';
+    _returFormOut.jumlahKemasan = '';
     _returFormOut.alasan = '';
     global.WMSApp.toast(res.message, 'success');
     await global.WMSApp.refreshData(false);
@@ -2096,7 +2133,7 @@
         <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi Komponen</th><th>Nama Mandarin</th><th>PO Internal</th><th>Brand</th><th>Size</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th></tr></thead>
         <tbody>
           ${rows.map(function (r, i) {
-            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}</td><td>${esc(r.Nama_Mandarin || '-')}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Masuk)}</strong></td></tr>`;
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}</td><td>${esc(r.Nama_Mandarin || '-')}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${Number(r.Jumlah_Kemasan || 0) > 0 ? num(r.Jumlah_Kemasan) + ' ' : ''}${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Masuk)}</strong></td></tr>`;
           }).join('')}
           <tr><td colspan="10" class="r"><strong>TOTAL DITERIMA</strong></td><td class="r mono"><strong>${num(totQty)} PCE</strong></td></tr>
         </tbody>
@@ -2126,7 +2163,7 @@
         <thead><tr><th>No</th><th>Lokator</th><th>Kode Barang</th><th>Deskripsi Komponen</th><th>PO Internal</th><th>Brand</th><th>Size</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th></tr></thead>
         <tbody>
           ${rows.map(function (r, i) {
-            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Lokator_Asal)}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Keluar)}</strong></td></tr>`;
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(r.Kode_Lokator_Asal)}</td><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${Number(r.Jumlah_Kemasan || 0) > 0 ? num(r.Jumlah_Kemasan) + ' ' : ''}${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Keluar)}</strong></td></tr>`;
           }).join('')}
           <tr><td colspan="10" class="r"><strong>TOTAL KELUAR</strong></td><td class="r mono"><strong>${num(totQty)} PCE</strong></td></tr>
         </tbody>
@@ -2154,7 +2191,7 @@
       <table>
         <thead><tr><th>Kode Barang</th><th>Deskripsi</th><th>PO Internal</th><th>Brand</th><th>Size</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">QTY (PCE)</th><th>Alasan Retur</th></tr></thead>
         <tbody>
-          <tr><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Retur)}</strong></td><td>${esc(r.Alasan_Retur || '-')}</td></tr>
+          <tr><td class="mono">${esc(r.Kode_Barang)}</td><td>${esc(r.Deskripsi)}${r.Nama_Mandarin ? ' (' + esc(r.Nama_Mandarin) + ')' : ''}</td><td class="mono">${esc(r.No_PO_Internal || '-')}</td><td>${esc(r.Brand || '-')}</td><td class="mono"><strong>${esc(r.Size || '-')}</strong></td><td>${esc(r.Warna || '-')}</td><td class="mono">${Number(r.Jumlah_Kemasan || 0) > 0 ? num(r.Jumlah_Kemasan) + ' ' : ''}${esc(r.Kemasan)}</td><td>${esc(r.Remark)}</td><td class="r mono"><strong>${num(r.Qty_Retur)}</strong></td><td>${esc(r.Alasan_Retur || '-')}</td></tr>
         </tbody>
       </table>
       <div class="sigs">
@@ -2183,7 +2220,7 @@
         <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi</th><th>Mandarin</th><th>PO</th><th>Brand</th><th>Size</th><th>Warna</th><th>Kemasan</th><th>Remark</th><th class="r">Qty PL</th><th class="r">Aktual</th>${showPrice ? '<th class="r">Harga</th><th class="r">Subtotal</th>' : ''}</tr></thead>
         <tbody>
           ${dets.map(function (d, i) {
-            return `<tr><td>${i + 1}</td><td class="mono">${esc(d.Kode_Barang)}</td><td>${esc(d.Deskripsi)}</td><td>${esc(d.Nama_Mandarin || '-')}</td><td class="mono">${esc(d.No_PO_Internal || '-')}</td><td>${esc(d.Brand || '-')}</td><td class="mono"><strong>${esc(d.Size || '-')}</strong></td><td>${esc(d.Warna || '-')}</td><td class="mono">${esc(d.Kemasan)}</td><td>${esc(d.Remark)}</td><td class="r mono">${num(d.Qty_Packinglist)}</td><td class="r mono">${num(d.Qty_Aktual_Bongkar)}</td>${showPrice ? `<td class="r mono">${rp(d.Harga_Satuan, hdr.Mata_Uang)}</td><td class="r mono">${rp(d.Subtotal_Harga, hdr.Mata_Uang)}</td>` : ''}</tr>`;
+            return `<tr><td>${i + 1}</td><td class="mono">${esc(d.Kode_Barang)}</td><td>${esc(d.Deskripsi)}</td><td>${esc(d.Nama_Mandarin || '-')}</td><td class="mono">${esc(d.No_PO_Internal || '-')}</td><td>${esc(d.Brand || '-')}</td><td class="mono"><strong>${esc(d.Size || '-')}</strong></td><td>${esc(d.Warna || '-')}</td><td class="mono">${Number(d.Jumlah_Kemasan || 0) > 0 ? num(d.Jumlah_Kemasan) + ' ' : ''}${esc(d.Kemasan)}</td><td>${esc(d.Remark)}</td><td class="r mono">${num(d.Qty_Packinglist)}</td><td class="r mono">${num(d.Qty_Aktual_Bongkar)}</td>${showPrice ? `<td class="r mono">${rp(d.Harga_Satuan, hdr.Mata_Uang)}</td><td class="r mono">${rp(d.Subtotal_Harga, hdr.Mata_Uang)}</td>` : ''}</tr>`;
           }).join('')}
         </tbody>
       </table>`;
@@ -2237,6 +2274,7 @@
     setKeluarFilter: setKeluarFilter,
     addLotToKeluarCart: addLotToKeluarCart,
     updateKeluarCartQty: updateKeluarCartQty,
+    updateKeluarCartKemasan: updateKeluarCartKemasan,
     removeKeluarCart: removeKeluarCart,
     clearKeluarCart: clearKeluarCart,
     submitKeluar: submitKeluar,
